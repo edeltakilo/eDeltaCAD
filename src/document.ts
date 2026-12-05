@@ -4,7 +4,7 @@
 import { objectPoints } from './edit/entities';
 import { HitIndex } from './edit/hit';
 import type { FileHandleLike } from './files';
-import type { DcDrawing, DcEntity, DcFont, DcGroup } from './format/types';
+import type { DcDrawing, DcEntity, DcFont, DcGroup, DcLayer } from './format/types';
 import type { Bounds, Primitive, Pt } from './render/geometry';
 import { drawingPrimitives, primitiveBounds } from './render/geometry';
 import type { FontInfo, RenderSettings } from './render/renderer';
@@ -16,7 +16,30 @@ interface Snapshot {
   entities: DcEntity[];
   groups: DcGroup[];
   fonts: DcFont[];
+  layers: DcLayer[];
+  layersOn: number[];
+  currentLayer: number;
   selection: number[];
+}
+
+/** The layer table and its on/off bits, as a layer edit replaces them. */
+export interface LayerState {
+  layers: DcLayer[];
+  /** 256 bits, one per layer id (DeltaCad's eight 32-bit words). */
+  layersOn: number[];
+  currentLayer: number;
+}
+
+export function layerIsOn(on: readonly number[], id: number): boolean {
+  return id < 0 || id > 255 ? true : ((on[id >> 5] ?? 0) >>> (id & 31)) & 1 ? true : false;
+}
+
+export function setLayerOn(on: readonly number[], id: number, value: boolean): number[] {
+  const out = Array.from({ length: 8 }, (_, i) => on[i] ?? 0);
+  if (id < 0 || id > 255) return out;
+  const bit = 1 << (id & 31);
+  out[id >> 5] = value ? (out[id >> 5] | bit) : (out[id >> 5] & ~bit);
+  return out;
 }
 
 /** DeltaCad keeps many undo levels; this caps memory on long sessions. */
@@ -29,6 +52,8 @@ export class DrawingDocument {
   private redoStack: Snapshot[] = [];
   private hitIndex: HitIndex | null = null;
   private snapCache: Pt[] | null = null;
+  /** View > View Layer: show only this layer until the next view change (not saved). */
+  viewLayer: number | null = null;
   /** Called after every change to the drawing (edits, undo, redo). */
   onChange: (() => void)[] = [];
 
@@ -51,12 +76,42 @@ export class DrawingDocument {
   }
 
   rebuild(): void {
-    this.prims = drawingPrimitives(this.drawing);
+    this.prims = drawingPrimitives(this.drawing, (e) => this.isVisible(e));
     this.bounds = primitiveBounds(this.prims);
     this.settings = settingsFromDrawing(this.drawing);
     this.fonts = fontsFromDrawing(this.drawing);
     this.hitIndex = null;
     this.snapCache = null;
+  }
+
+  /** Is this object's layer on (and, while viewing a single layer, the one being viewed)? */
+  isVisible(e: DcEntity): boolean {
+    const id = this.drawing.header.layers[e.layer]?.flags ?? e.layer;
+    if (this.viewLayer !== null) return e.layer === this.viewLayer;
+    return layerIsOn(this.drawing.header.ints8, id);
+  }
+
+  get layerState(): LayerState {
+    const h = this.drawing.header;
+    return { layers: h.layers, layersOn: h.ints8, currentLayer: h.currentLayer };
+  }
+
+  /** Change layers (and optionally objects) as one undoable step. */
+  commitLayers(label: string, state: LayerState, entities = this.drawing.entities): void {
+    this.undoStack.push(this.snapshot(label));
+    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
+    this.redoStack = [];
+    this.applyLayers(state);
+    if (entities !== this.drawing.entities) this.selection = new Set();
+    this.drawing.entities = entities;
+    this.changed();
+  }
+
+  private applyLayers(s: LayerState): void {
+    const h = this.drawing.header;
+    h.layers = s.layers;
+    h.ints8 = s.layersOn;
+    h.currentLayer = s.currentLayer;
   }
 
   get hits(): HitIndex {
@@ -67,7 +122,7 @@ export class DrawingDocument {
   get snapPoints(): Pt[] {
     if (!this.snapCache) {
       const out: Pt[] = [];
-      for (const e of this.drawing.entities) objectPoints(e, this.drawing, out);
+      for (const e of this.drawing.entities) if (this.isVisible(e)) objectPoints(e, this.drawing, out);
       this.snapCache = out;
     }
     return this.snapCache;
@@ -79,6 +134,9 @@ export class DrawingDocument {
       entities: this.drawing.entities,
       groups: this.drawing.groups,
       fonts: this.drawing.header.fonts,
+      layers: this.drawing.header.layers,
+      layersOn: this.drawing.header.ints8,
+      currentLayer: this.drawing.header.currentLayer,
       selection: [...this.selection],
     };
   }
@@ -87,6 +145,7 @@ export class DrawingDocument {
     this.drawing.entities = s.entities;
     this.drawing.groups = s.groups;
     this.drawing.header.fonts = s.fonts;
+    this.applyLayers(s);
     this.selection = new Set(s.selection);
   }
 
