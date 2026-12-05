@@ -26,6 +26,15 @@ export interface DimensionSettings {
   radiusSuffix: string;
 }
 
+/** What Copy Properties copies: each field is set only when its box was checked. */
+export interface CopiedProps {
+  lineType?: number;
+  lineWeight?: number;
+  layer?: number;
+  /** Palette index. */
+  color?: number;
+}
+
 export interface TextSettings {
   font: FontInfo;
   /** Points. */
@@ -54,6 +63,10 @@ export interface ToolHost {
   message(text: string): void;
   /** Leave this command and start another. */
   startCommand(id: number): void;
+  /** Open the Edit Object dialog for an object. */
+  editObject(index: number): Promise<void>;
+  /** The Copy Properties dialog for the object picked first; null if cancelled. */
+  copyProperties(from: DcEntity): Promise<CopiedProps | null>;
   /** Ask a yes/no style question in a dialog. */
   askText(title: string, label: string, value: string): Promise<string | null>;
 }

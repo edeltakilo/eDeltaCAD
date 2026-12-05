@@ -7,6 +7,7 @@ import {
   makeCircle,
   makeLine,
   makePoint,
+  makeShape,
   makeText,
   fontIndexFor,
   mirrorAcross,
@@ -19,12 +20,13 @@ import {
 } from '../src/edit/entities';
 import { readDrawing } from '../src/format/reader';
 import { EntityType, type DcEntity } from '../src/format/types';
-import { writeDrawing } from '../src/format/writer';
+import { PALETTE_BGR, writeDrawing } from '../src/format/writer';
 import { lineEndpoints } from '../src/render/geometry';
 import { circumcenter, threePointArc } from '../src/tools/draw';
 import * as Draw from '../src/tools/draw';
 import * as Sel from '../src/tools/select';
 import * as Dim from '../src/tools/dim';
+import * as Mod from '../src/tools/modify';
 import { formatAngle, formatLength } from '../src/edit/dims';
 import { buildContext, entityPrimitives } from '../src/render/geometry';
 import type { ToolHost } from '../src/tools/tool';
@@ -223,6 +225,8 @@ function fakeHost(doc: DrawingDocument): ToolHost & { messages: string[] } {
     },
     startCommand() {},
     askText: async () => null,
+    editObject: async () => {},
+    copyProperties: async () => ({ color: 3, layer: 0 }),
   };
 }
 
@@ -420,5 +424,100 @@ describe('dimensions', () => {
     t.text('Weld here');
     const e = doc.drawing.entities[0];
     expect(e.type === EntityType.Dimension && [e.lineType, e.text.text]).toEqual([4, 'Weld here']);
+  });
+});
+
+describe('edit tab', () => {
+  const ends = (e: DcEntity) => lineEndpoints(e).map((p) => ({ x: +p.x.toFixed(6), y: +p.y.toFixed(6) }));
+
+  it('Corner trims and extends two lines to meet, keeping the picked sides', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    // A horizontal line crossing past x=5, and a vertical line that stops short of y=0.
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 8, y: 0 }), makeLine(doc.drawing, props, { x: 5, y: 2 }, { x: 5, y: 6 })]);
+    const t = new Mod.CornerTool(fakeHost(doc), 'corner');
+    t.object(0, { x: 1, y: 0 });
+    t.object(1, { x: 5, y: 4 });
+    expect(ends(doc.drawing.entities[0])).toEqual([{ x: 0, y: 0 }, { x: 5, y: 0 }]);
+    expect(ends(doc.drawing.entities[1])).toEqual([{ x: 5, y: 6 }, { x: 5, y: 0 }]);
+    expect(doc.drawing.entities[0].color).toEqual(doc.drawing.entities[1].color);
+  });
+
+  it('Chamfer cuts the corner by the typed length and Enter reuses it', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 5, y: 0 }), makeLine(doc.drawing, props, { x: 5, y: 0 }, { x: 5, y: 5 })]);
+    const t = new Mod.CornerTool(fakeHost(doc), 'chamfer');
+    t.object(0, { x: 1, y: 0 });
+    t.object(1, { x: 5, y: 4 });
+    expect(t.number(1)).toBe(true);
+    const e = doc.drawing.entities;
+    expect(e.length).toBe(3);
+    expect(ends(e[0])).toEqual([{ x: 0, y: 0 }, { x: 4, y: 0 }]);
+    expect(ends(e[2])).toEqual([{ x: 4, y: 0 }, { x: 5, y: 1 }]);
+  });
+
+  it('Radius fillets two lines with a tangent arc', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 5, y: 0 }), makeLine(doc.drawing, props, { x: 5, y: 0 }, { x: 5, y: 5 })]);
+    const t = new Mod.CornerTool(fakeHost(doc), 'radius');
+    t.object(0, { x: 1, y: 0 });
+    t.object(1, { x: 5, y: 4 });
+    t.number(2);
+    const [l1, l2, arc] = doc.drawing.entities;
+    expect(ends(l1)).toEqual([{ x: 0, y: 0 }, { x: 3, y: 0 }]);
+    expect(ends(l2)).toEqual([{ x: 5, y: 5 }, { x: 5, y: 2 }]);
+    expect(arc.type).toBe(EntityType.Arc);
+    if (arc.type !== EntityType.Arc) return;
+    close(arc.center, { x: 3, y: 2 });
+    close(arc.start, { x: 3, y: 0 });
+    close(arc.end, { x: 5, y: 2 });
+  });
+
+  it('Corner works on a shape by turning it into lines first', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeShape(doc.drawing, props, [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 4 }, { x: 0, y: 4 }])]);
+    const t = new Mod.CornerTool(fakeHost(doc), 'chamfer');
+    t.object(0, { x: 2, y: 0 });
+    t.object(1, { x: 4, y: 2 });
+    t.number(1);
+    const lines = doc.drawing.entities.filter((e) => e.type === EntityType.Line);
+    expect(lines.length).toBe(5);
+  });
+
+  it('Split cuts a line and a circle in two; Slide and Move Point move one end', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 4, y: 0 }), makeCircle(doc.drawing, props, { x: 10, y: 0 }, 1)]);
+    const h = fakeHost(doc);
+    const s = new Mod.SplitTool(h);
+    s.object(0, { x: 1, y: 0 });
+    s.point({ x: 1, y: 0.2 });
+    s.object(2, { x: 11, y: 0 });
+    s.point({ x: 11, y: 0 });
+    const e = doc.drawing.entities;
+    expect(e.length).toBe(4);
+    expect(ends(e[0])).toEqual([{ x: 0, y: 0 }, { x: 1, y: 0 }]);
+    expect(ends(e[1])).toEqual([{ x: 1, y: 0 }, { x: 4, y: 0 }]);
+    expect(e[2].type).toBe(EntityType.Arc);
+    const slide = new Mod.SlideTool(h);
+    slide.object(1, { x: 3.9, y: 0 });
+    expect(slide.number(5)).toBe(true);
+    expect(ends(doc.drawing.entities[1])).toEqual([{ x: 1, y: 0 }, { x: 6, y: 0 }]);
+    const mp = new Mod.MovePointTool(h);
+    mp.object(0, { x: 0.1, y: 0 });
+    mp.point({ x: 0, y: 3 });
+    expect(ends(doc.drawing.entities[0])).toEqual([{ x: 0, y: 3 }, { x: 1, y: 0 }]);
+  });
+});
+
+describe('copy properties', () => {
+  it('copies colour and layer to each object clicked after the first', async () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 1, y: 0 }), makeLine(doc.drawing, { ...props, color: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 })]);
+    const t = new Mod.CopyPropertiesTool(fakeHost(doc));
+    t.object(0);
+    await Promise.resolve();
+    await Promise.resolve();
+    t.object(1);
+    const c = doc.drawing.entities[1].color;
+    expect(c.kind === 'index' ? c.value : PALETTE_BGR.indexOf(c.value)).toBe(3);
   });
 });

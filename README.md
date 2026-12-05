@@ -17,9 +17,10 @@ This is an early version. It can:
 - Dimension: horizontal, vertical, angled, angled with angled extension lines, text pointer arrow, diameter, radius, angle, point-to-point, X,Y coordinate, arc length, length and area, using the Dimension tab's precision (decimal, fractions or feet and inches) and arrow direction. They are stored exactly as DeltaCad stores them, so the original program opens them.
 - Snap to the nearest object point, to the grid or not at all, with the one-shot center and midpoint snaps.
 - Select by clicking, by box or by polygon (Ctrl+click toggles), then move or copy, rotate (including `angle,count` copies), scale, mirror, erase, nudge with the arrow keys, cut, copy and paste. Erase single objects and change the z-order from the Edit tab.
+- Edit tab: Edit Object (DeltaCad's Edit Line, Point, Circle, Text, Dim and Shape dialogs, laid out from the program's own dialog resources), Copy Properties, Move an Object Point, Slide an Endpoint (to a point, an intersecting line or a typed length), Create Corner, Chamfer and Radius, and Split. Shapes are turned into lines first, as DeltaCad does.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. The object Edit dialog, the rest of the Edit tab and the Options dialogs are next.
+Commands that are not built yet are shown greyed out in the menus. Groups and symbols, multi-line and curved text, the Layer, Grid and Options dialogs, printing and DXF/DWG are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 

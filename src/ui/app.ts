@@ -3,7 +3,9 @@
  * bar, plus command dispatch and keyboard handling.
  */
 import { DrawingDocument } from '../document';
+import { copyPropertiesDialog, editObject } from './editObject';
 import { DcFormatError } from '../format/container';
+import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
 import { writeDrawing } from '../format/writer';
 import {
@@ -20,8 +22,9 @@ import { entityPrimitives, buildContext, type Pt } from '../render/geometry';
 import * as Draw from '../tools/draw';
 import * as Sel from '../tools/select';
 import * as Dim from '../tools/dim';
+import * as Mod from '../tools/modify';
 import type { Clipboard } from '../tools/select';
-import type { DimensionSettings, Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
+import type { CopiedProps, DimensionSettings, Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
 import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
@@ -127,7 +130,15 @@ const TOOLS: Record<number, ToolFactory> = {
   8041: (h) => new Sel.MirrorTool(h),
   8042: (h) => new Sel.ScaleTool(h),
   8044: (h) => new Sel.EraseSelectedTool(h),
+  8051: (h) => new Mod.EditObjectTool(h),
+  8052: (h) => new Mod.CopyPropertiesTool(h),
+  8053: (h) => new Mod.MovePointTool(h),
   8054: (h) => new Sel.EraseObjectTool(h),
+  8055: (h) => new Mod.SlideTool(h),
+  8056: (h) => new Mod.CornerTool(h, 'corner'),
+  8057: (h) => new Mod.CornerTool(h, 'chamfer'),
+  8058: (h) => new Mod.CornerTool(h, 'radius'),
+  8059: (h) => new Mod.SplitTool(h),
   8060: (h) => new Sel.ZOrderTool(h, true),
   8061: (h) => new Sel.ZOrderTool(h, false),
 };
@@ -707,6 +718,14 @@ export class App implements DrawingWindowHost, ToolHost {
   message(text: string): void {
     this.message_ = text;
     this.status.setPrompt(text);
+  }
+
+  editObject(index: number): Promise<void> {
+    return editObject(this, index);
+  }
+
+  copyProperties(from: DcEntity): Promise<CopiedProps | null> {
+    return copyPropertiesDialog(this.doc.drawing, from);
   }
 
   askText(title: string, label: string, value: string): Promise<string | null> {
