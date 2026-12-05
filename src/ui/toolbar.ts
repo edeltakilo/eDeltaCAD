@@ -37,6 +37,34 @@ export interface TextProps {
   lineSpacing: number;
 }
 
+export interface DimStartup {
+  font: string;
+  style: string;
+  height: number;
+  precision: number;
+  anglePrecision: number;
+  arrowsIn: boolean;
+  diameterText: string;
+  radiusText: string;
+  diameterBefore: boolean;
+  radiusBefore: boolean;
+  leadingZero: boolean;
+}
+
+export const DEFAULT_DIM: DimStartup = {
+  font: 'Arial',
+  style: 'Regular',
+  height: 10,
+  precision: 2,
+  anglePrecision: 2,
+  arrowsIn: true,
+  diameterText: ' DIA',
+  radiusText: ' R',
+  diameterBefore: false,
+  radiusBefore: false,
+  leadingZero: true,
+};
+
 export const FONT_FACES = ['Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Tahoma'];
 export const FONT_STYLES = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
 export const DEFAULT_TEXT: TextProps = { font: 'Arial', style: 'Regular', height: '12', flags: 16, angle: 0, charSpacing: 0, lineSpacing: 0 };
@@ -63,6 +91,8 @@ export class Toolbar {
   readonly props = new Map<string, TabProps>();
   readonly toggles = new Map<string, boolean>([['temp', true]]);
   text: TextProps = { ...DEFAULT_TEXT };
+  /** Dimension font, height and text options (Options > Dimension). */
+  dim: DimStartup = { ...DEFAULT_DIM };
   dimPrecision = 2;
   arrowsIn = true;
   pointWeight = 1;

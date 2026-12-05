@@ -672,3 +672,19 @@ describe('layers and grid', () => {
     expect(p.y).toBeCloseTo(0.25, 9);
   });
 });
+
+describe('drawing options', () => {
+  it('header changes are one undo step', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const before = doc.drawing.header.scale;
+    doc.commitHeader('Drawing scale', { scale: 48, settingsA: 0.25 });
+    expect(doc.drawing.header.scale).toBe(48);
+    expect(doc.settings.arrowLength).toBe(0.25);
+    doc.undo();
+    expect(doc.drawing.header.scale).toBe(before);
+    doc.redo();
+    expect(doc.drawing.header.scale).toBe(48);
+    const again = readDrawing(writeDrawing(doc.drawing));
+    expect(again.header.scale).toBe(48);
+  });
+});

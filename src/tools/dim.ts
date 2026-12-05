@@ -63,7 +63,9 @@ abstract class DimTool implements Tool {
   }
 
   protected length(v: number): { label: string; fractional: boolean } {
-    const f = formatLength(v, this.host.dimSettings().precision);
+    const ds = this.host.dimSettings();
+    const f = formatLength(v, ds.precision);
+    if (ds.leadingZero === false) f.text = f.text.replace(/^(-?)0\./, '$1.');
     return { label: f.text, fractional: f.fractional };
   }
 
@@ -363,7 +365,9 @@ export class CircleDimTool extends DimTool {
     const u = { x: Math.cos(ang * DEG), y: Math.sin(ang * DEG) };
     const s = this.host.dimSettings();
     const v = this.length(this.diameter ? 2 * r : r);
-    const label = v.label + (this.diameter ? s.diameterSuffix : s.radiusSuffix);
+    const extra = this.diameter ? s.diameterSuffix : s.radiusSuffix;
+    const before = this.diameter ? s.diameterBefore : s.radiusBefore;
+    const label = before ? `${extra.trim()} ${v.label}` : v.label + extra;
     const a = this.diameter ? { x: c.x - u.x * r, y: c.y - u.y * r } : c;
     const b = { x: c.x + u.x * r, y: c.y + u.y * r };
     return {
@@ -457,7 +461,7 @@ export class AngleDimTool extends DimTool {
       text: t,
       dimAngle: a0,
       extAngle: a1,
-      label: formatAngle(sweep, this.host.dimSettings().precision),
+      label: formatAngle(sweep, this.host.dimSettings().anglePrecision ?? this.host.dimSettings().precision),
       extA: false,
       extB: false,
     };

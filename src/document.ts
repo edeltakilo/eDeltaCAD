@@ -19,6 +19,8 @@ interface Snapshot {
   layers: DcLayer[];
   layersOn: number[];
   currentLayer: number;
+  /** Everything else in the header (scale, units, line and dimension data). */
+  header: DcDrawing['header'];
   selection: number[];
 }
 
@@ -107,6 +109,17 @@ export class DrawingDocument {
     this.changed();
   }
 
+  /** Replace header values (and optionally the objects) as one undoable step. */
+  commitHeader(label: string, changes: Partial<DcDrawing['header']>, entities = this.drawing.entities): void {
+    this.undoStack.push(this.snapshot(label));
+    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
+    this.redoStack = [];
+    this.drawing.header = { ...this.drawing.header, ...changes };
+    if (entities !== this.drawing.entities) this.selection = new Set();
+    this.drawing.entities = entities;
+    this.changed();
+  }
+
   private applyLayers(s: LayerState): void {
     const h = this.drawing.header;
     h.layers = s.layers;
@@ -137,11 +150,13 @@ export class DrawingDocument {
       layers: this.drawing.header.layers,
       layersOn: this.drawing.header.ints8,
       currentLayer: this.drawing.header.currentLayer,
+      header: { ...this.drawing.header },
       selection: [...this.selection],
     };
   }
 
   private restore(s: Snapshot): void {
+    this.drawing.header = { ...s.header };
     this.drawing.entities = s.entities;
     this.drawing.groups = s.groups;
     this.drawing.header.fonts = s.fonts;
@@ -209,7 +224,8 @@ export class DrawingDocument {
 
   get unitsLabel(): string {
     const units = this.drawing.header.units?.text || 'Inches';
-    const s = this.scale;
+    // Real size to paper size: the drawing scale is in units per paper inch.
+    const s = this.scale / (this.drawing.header.unitScale || 1);
     const ratio = s >= 1 ? `1:${trim(s)}` : `${trim(1 / s)}:1`;
     return `${units} ${ratio}`;
   }
