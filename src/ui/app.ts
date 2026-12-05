@@ -5,9 +5,19 @@
 import { DrawingDocument } from '../document';
 import { DcFormatError } from '../format/container';
 import { readDrawing } from '../format/reader';
+import { writeDrawing } from '../format/writer';
+import {
+  downloadFile,
+  hasFilePickers,
+  pickFilesToOpen,
+  pickSaveHandle,
+  withDcExtension,
+  writeToHandle,
+  type FileHandleLike,
+} from '../files';
 import type { Pt } from '../render/geometry';
 import { Cmd } from './commands';
-import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber } from './dialogs';
+import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
 import { DrawingWindow, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
 import { MAX_WINDOWS, MdiClient } from './mdi';
@@ -69,7 +79,7 @@ export class App implements DrawingWindowHost {
 
   /** Commands that work in this version. Everything else is shown greyed out. */
   private readonly implemented = new Set<number>([
-    Cmd.FileNew, Cmd.FileOpen, Cmd.FileClose, Cmd.FileExit,
+    Cmd.FileNew, Cmd.FileOpen, Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.FileExit,
     Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint, Cmd.ViewPrevious,
     Cmd.SnapNearest, Cmd.SnapGrid, Cmd.SnapOff, Cmd.ViewToolbar, Cmd.ViewStatusbar,
     Cmd.WindowTile, Cmd.WindowTileHoriz, Cmd.WindowTileVert, Cmd.WindowCascade, Cmd.WindowArrangeIcons,
@@ -130,7 +140,7 @@ export class App implements DrawingWindowHost {
     if (id >= WINDOW_LIST_BASE && id < WINDOW_LIST_BASE + MAX_WINDOWS) return true;
     if (!this.implemented.has(id)) return false;
     const needsDrawing: number[] = [
-      Cmd.FileClose, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
+      Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew,
     ];
     if (needsDrawing.includes(id)) return !!this.mdi.active;
@@ -220,7 +230,12 @@ export class App implements DrawingWindowHost {
       case Cmd.FileNew:
         return this.newDrawing();
       case Cmd.FileOpen:
-        this.fileInput.click();
+        return this.openDialog();
+      case Cmd.FileSave:
+        if (this.mdi.active) await this.save(this.mdi.active.doc, false);
+        return;
+      case Cmd.FileSaveAs:
+        if (this.mdi.active) await this.save(this.mdi.active.doc, true);
         return;
       case Cmd.FileClose:
         if (this.mdi.active) await this.mdi.close(this.mdi.active);
@@ -493,6 +508,71 @@ export class App implements DrawingWindowHost {
     }
   }
 
+  private async openDialog(): Promise<void> {
+    if (!hasFilePickers()) {
+      this.fileInput.click();
+      return;
+    }
+    try {
+      for (const f of await pickFilesToOpen()) {
+        if (!this.canAddWindow()) return;
+        this.openOne(f.bytes, f.name, f.handle);
+      }
+    } catch (e) {
+      await messageBox(`Cannot open the file.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+    }
+  }
+
+  private openOne(bytes: Uint8Array, name: string, handle?: FileHandleLike): void {
+    try {
+      const w = this.openBytes(bytes, name);
+      if (w && handle) w.doc.handle = handle;
+    } catch (e) {
+      const msg = e instanceof DcFormatError ? e.message : `Unexpected error: ${(e as Error).message}`;
+      void messageBox(`Cannot open ${name}.\n\n${msg}`, 'DeltaCad', 'error');
+    }
+  }
+
+  /** Save a drawing. Returns false if the user cancelled or saving failed. */
+  async save(doc: DrawingDocument, saveAs: boolean): Promise<boolean> {
+    let bytes: Uint8Array;
+    try {
+      bytes = writeDrawing(doc.drawing);
+    } catch (e) {
+      await messageBox(`Cannot save ${doc.name}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+      return false;
+    }
+    const suggested = withDcExtension(doc.name);
+    try {
+      if (hasFilePickers()) {
+        let handle = saveAs || !doc.named ? null : doc.handle ?? null;
+        if (!handle) handle = await pickSaveHandle(suggested);
+        if (!handle) return false;
+        await writeToHandle(handle, bytes);
+        doc.handle = handle;
+        doc.name = handle.name;
+      } else {
+        // Without file access the browser downloads the drawing instead.
+        let name = suggested;
+        if (saveAs || !doc.named) {
+          const n = await promptText('Save As', 'File name:', suggested);
+          if (!n) return false;
+          name = withDcExtension(n);
+        }
+        downloadFile(name, bytes);
+        doc.name = name;
+      }
+    } catch (e) {
+      await messageBox(`Cannot save ${doc.name}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+      return false;
+    }
+    doc.named = true;
+    doc.modified = false;
+    for (const w of this.mdi.windows) if (w.doc === doc) w.updateTitle();
+    this.refresh();
+    return true;
+  }
+
   async openFiles(files: File[]): Promise<void> {
     for (const f of files) {
       if (!this.canAddWindow()) return;
@@ -526,10 +606,7 @@ export class App implements DrawingWindowHost {
     if (!w.doc.modified || others.length) return true;
     const r = await confirmBox(`Save changes to ${w.doc.name}?`);
     if (r === 'cancel') return false;
-    if (r === 'yes') {
-      await messageBox('Saving is not available yet in eDeltaCAD.');
-      return false;
-    }
+    if (r === 'yes') return this.save(w.doc, false);
     return true;
   }
 

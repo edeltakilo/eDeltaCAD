@@ -107,6 +107,16 @@ export async function promptNumber(title: string, label: string, value: number):
   return Number.isFinite(n) ? n : null;
 }
 
+export async function promptText(title: string, label: string, value: string): Promise<string | null> {
+  const input = h('input', { class: 'dlg-input', type: 'text', value });
+  const body = h('div', { class: 'dlg-form' }, h('label', {}, label), input);
+  const r = await showDialog(title, body, [
+    { label: 'OK', value: 'ok', default: true },
+    { label: 'Cancel', value: 'cancel', cancel: true },
+  ], { onOpen: () => setTimeout(() => input.select()) });
+  return r === 'ok' ? input.value.trim() || null : null;
+}
+
 /** File > New: pick a template drawing from the New folder. */
 export async function chooseTemplate(templates: string[]): Promise<string | null> {
   const list = h('select', { class: 'dlg-list', size: 10 });

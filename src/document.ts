@@ -1,6 +1,7 @@
 /**
  * An open drawing: the parsed file plus the derived primitives used for display.
  */
+import type { FileHandleLike } from './files';
 import type { DcDrawing } from './format/types';
 import type { Bounds, Primitive } from './render/geometry';
 import { drawingPrimitives, primitiveBounds } from './render/geometry';
@@ -13,6 +14,8 @@ export class DrawingDocument {
   settings!: RenderSettings;
   fonts!: FontInfo[];
   modified = false;
+  /** Where Save writes, when the browser gave us a file handle. */
+  handle?: FileHandleLike;
 
   constructor(
     public drawing: DcDrawing,
