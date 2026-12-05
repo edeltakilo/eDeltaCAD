@@ -9,6 +9,9 @@ import { chooseSymbol } from './symbolsDialog';
 import { changeLayerDialog, layerDialog, viewLayerDialog } from './layers';
 import { gridDialog, saveStartupGrid, snapToGrid, startupGrid } from './grid';
 import { backgroundDialog, loadBackground, saveBackground } from './options';
+import { drawingDataDialog, drawingScaleDialog } from './drawingOptions';
+import { applyStartup, clearStartup, loadStartup, startupDialog } from './startupOptions';
+import { openResDialog } from './resDialog';
 import { DcFormatError } from '../format/container';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
@@ -199,6 +202,8 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.WindowTile, Cmd.WindowTileHoriz, Cmd.WindowTileVert, Cmd.WindowCascade, Cmd.WindowArrangeIcons,
     Cmd.WindowCloseAll, Cmd.WindowNew, Cmd.HelpAbout, Cmd.HelpLicense,
     Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.OptionsGrid, Cmd.OptionsBackground, Cmd.SelectChangeLayer,
+    Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.OptionsPoint, Cmd.OptionsLine, Cmd.OptionsCircle, Cmd.OptionsShapes,
+    Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
     ...Object.values(EditCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
@@ -217,6 +222,7 @@ export class App implements DrawingWindowHost, ToolHost {
       hint: (t) => this.status.hint(t),
       propsChanged: () => {},
     });
+    applyStartup(this.toolbar, loadStartup());
     this.status = new StatusBar({
       zoomOut: () => void this.run(Cmd.ViewZoomOut),
       zoomIn: () => void this.run(Cmd.ViewZoomIn),
@@ -259,6 +265,7 @@ export class App implements DrawingWindowHost, ToolHost {
     const needsDrawing: number[] = [
       Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew, Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.SelectChangeLayer,
+      Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData,
     ];
     const doc = this.mdi.active?.doc;
     switch (id) {
@@ -423,6 +430,37 @@ export class App implements DrawingWindowHost, ToolHost {
         saveBackground(this.background);
         for (const win of this.mdi.windows) win.background = this.background;
         this.renderAll();
+        return;
+      }
+      case Cmd.OptionsDrawingScale:
+        if (w && (await drawingScaleDialog(w.doc))) {
+          for (const win of this.mdi.windows) if (win.doc === w.doc) win.view.drawingScale = w.doc.scale;
+          this.renderAll();
+          this.refresh();
+        }
+        return;
+      case Cmd.OptionsDrawingData:
+        if (w) await drawingDataDialog(w.doc);
+        return;
+      case Cmd.OptionsPoint:
+      case Cmd.OptionsLine:
+      case Cmd.OptionsCircle:
+      case Cmd.OptionsShapes:
+      case Cmd.OptionsText:
+      case Cmd.OptionsDimension:
+      case Cmd.OptionsSpline: {
+        const tab = { [Cmd.OptionsPoint]: 'Point', [Cmd.OptionsLine]: 'Line', [Cmd.OptionsCircle]: 'Circle', [Cmd.OptionsShapes]: 'Shapes', [Cmd.OptionsText]: 'Text', [Cmd.OptionsDimension]: 'Dimension', [Cmd.OptionsSpline]: 'Spline' }[id]!;
+        await startupDialog(tab, loadStartup(), this.toolbar);
+        return;
+      }
+      case Cmd.OptionsReset: {
+        const r = await openResDialog('2000', (d) => {
+          d.setChecked(2002, true);
+          d.hide(2601);
+        }, undefined, (d) => {
+          if (d.checked(2003)) clearStartup();
+        });
+        if (r === 'ok') this.status.setPrompt('The options will be reset the next time eDeltaCAD is started.');
         return;
       }
       case Cmd.FileSave:
@@ -767,13 +805,18 @@ export class App implements DrawingWindowHost, ToolHost {
   }
 
   dimSettings(): DimensionSettings {
+    const m = this.toolbar.dim;
     return {
       precision: this.toolbar.dimPrecision,
       arrowsIn: this.toolbar.arrowsIn,
-      font: { face: 'Arial', bold: false, italic: false },
-      height: 10,
-      diameterSuffix: ' DIA',
-      radiusSuffix: ' R',
+      font: { face: m.font, bold: m.style.includes('Bold'), italic: m.style.includes('Italic') },
+      height: m.height,
+      diameterSuffix: m.diameterText,
+      radiusSuffix: m.radiusText,
+      diameterBefore: m.diameterBefore,
+      radiusBefore: m.radiusBefore,
+      anglePrecision: m.anglePrecision,
+      leadingZero: m.leadingZero,
     };
   }
 

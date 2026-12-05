@@ -848,6 +848,8 @@ button {
 .res-group {
   border: 1px groove var(--face);
   padding: 0;
+  /* A group box is only a frame: clicks go to the controls inside it. */
+  pointer-events: none;
 }
 .res-group legend {
   padding: 0 2px;

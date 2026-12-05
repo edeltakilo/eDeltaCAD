@@ -24,6 +24,13 @@ export interface DimensionSettings {
   /** Text after a diameter (" DIA") and a radius (" R"). */
   diameterSuffix: string;
   radiusSuffix: string;
+  /** Put that text before the number instead (Dimension Startup Options). */
+  diameterBefore?: boolean;
+  radiusBefore?: boolean;
+  /** Precision drop-down index for angles (defaults to the length precision). */
+  anglePrecision?: number;
+  /** Write 0.50 rather than .50 (DeltaCad's default). */
+  leadingZero?: boolean;
 }
 
 /** What Copy Properties copies: each field is set only when its box was checked. */
