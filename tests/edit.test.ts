@@ -33,6 +33,9 @@ import { buildContext, entityPrimitives } from '../src/render/geometry';
 import type { ToolHost } from '../src/tools/tool';
 import { evaluateNumber, parseEntry } from '../src/ui/entry';
 import { readSymbol, readSymbolIndex } from '../src/format/symbols';
+import { exportDxb, exportDxf, importDxb, importDxf } from '../src/format/exchange';
+import { bsplineToBezier, sampleBspline } from '../src/format/dxf';
+import { drawingPrimitives, primitiveBounds } from '../src/render/geometry';
 import { MARGIN, isLandscape, layoutRegion, newRegion, regionsOf } from '../src/ui/printing';
 
 const load = (name: string) => readDrawing(new Uint8Array(readFileSync(`tests/fixtures/samples/${name}`)));
@@ -725,5 +728,84 @@ describe('printing', () => {
     doc.commitHeader('Print region', { views });
     const again = readDrawing(writeDrawing(doc.drawing));
     expect(again.header.views.map((v) => v.name.text)).toContain('third');
+  });
+});
+
+describe('DXF and DXB', () => {
+  const template = () => load('DEFAULT.DC');
+  const bounds = (d: ReturnType<typeof load>) => primitiveBounds(drawingPrimitives(d))!;
+  it('reads the objects of a DXF file', () => {
+    const dxf = [
+      '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '0', 'LAYER', '2', 'WALLS', '70', '0', '62', '1', '6', 'CONTINUOUS', '0', 'LAYER', '2', 'HIDE', '70', '0', '62', '-3', '6', 'HIDDEN', '0', 'ENDTAB', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'BLOCKS', '0', 'BLOCK', '8', '0', '2', 'BOLT', '70', '0', '10', '0', '20', '0', '0', 'CIRCLE', '8', '0', '10', '0', '20', '0', '40', '5', '0', 'ENDBLK', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES',
+      '0', 'LINE', '8', 'WALLS', '62', '256', '10', '0', '20', '0', '11', '100', '21', '0',
+      '0', 'ARC', '8', '0', '10', '50', '20', '50', '40', '10', '50', '0', '51', '90',
+      '0', 'LWPOLYLINE', '8', 'HIDE', '90', '3', '70', '0', '10', '0', '20', '10', '42', '1', '10', '20', '20', '10', '10', '20', '20', '40',
+      '0', 'SPLINE', '8', '0', '70', '8', '71', '3', '72', '8', '73', '4', '40', '0', '40', '0', '40', '0', '40', '0', '40', '1', '40', '1', '40', '1', '40', '1',
+      '10', '0', '20', '0', '10', '10', '20', '20', '10', '20', '20', '20', '10', '30', '20', '0',
+      '0', 'MTEXT', '8', '0', '10', '5', '20', '60', '40', '2.5', '71', '1', '1', '{\\fArial|b1;Hello}\\PWorld',
+      '0', 'INSERT', '8', '0', '2', 'BOLT', '10', '70', '20', '20', '41', '2', '42', '2',
+      '0', 'INSERT', '8', '0', '2', 'BOLT', '10', '90', '20', '20', '41', '1', '42', '3',
+      '0', 'HATCH', '8', '0', '2', 'SOLID', '70', '1', '91', '1', '92', '2', '72', '0', '73', '1', '93', '3', '10', '0', '20', '-10', '10', '10', '20', '-10', '10', '5', '20', '-20', '97', '0',
+      '0', 'ENDSEC', '0', 'EOF', '',
+    ].join('\n');
+    const { drawing: d } = importDxf(new TextEncoder().encode(dxf), template());
+    const types = d.entities.map((e) => e.type);
+    expect(types.filter((t) => t === EntityType.Line)).toHaveLength(2); // the line and the polyline's straight segment
+    expect(types.filter((t) => t === EntityType.Arc)).toHaveLength(2); // the arc and the bulge
+    expect(types).toContain(EntityType.Spline);
+    expect(types).toContain(EntityType.Text);
+    expect(types).toContain(EntityType.Insert); // uniform insert as a group
+    expect(types).toContain(EntityType.Ellipse); // non-uniform insert exploded: circle becomes an ellipse
+    const fill = d.entities.find((e) => e.type === EntityType.Shape)!;
+    expect(fill.lineType).toBe(9);
+    expect(d.groups.map((g) => g.name.text)).toEqual(['BOLT']);
+    expect(d.header.units?.text).toBe('Millimeters');
+    expect(d.header.layers.map((l) => l.name.text)).toEqual(['default', 'WALLS', 'HIDE']);
+    expect(layerIsOn(d.header.ints8, 2)).toBe(false);
+    const line = d.entities.find((e) => e.type === EntityType.Line && e.layer === 1)!;
+    expect(line.color).toEqual({ kind: 'rgb', value: 0x0000ff }); // layer colour red, stored as BGR
+    const hidden = d.entities.find((e) => e.layer === 2)!;
+    expect(hidden.lineType).toBe(1);
+    const text = d.entities.find((e) => e.type === EntityType.Text) as Extract<DcEntity, { type: 0x04 }>;
+    expect(text.text.text).toBe('Hello\r\nWorld');
+    const spline = d.entities.find((e) => e.type === EntityType.Spline) as Extract<DcEntity, { type: 0x0e }>;
+    expect(spline.points).toHaveLength(4);
+  });
+  it('round-trips a drawing through DXF', () => {
+    const house = load('HOUSE.DC');
+    const bytes = exportDxf(house);
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain('AC1009');
+    expect(text).toContain('\r\nborder\r\n');
+    const { drawing: back } = importDxf(bytes, template());
+    const a = bounds(house);
+    const b = bounds(back);
+    expect(b.minX).toBeCloseTo(a.minX, 0);
+    expect(b.maxX).toBeCloseTo(a.maxX, 0);
+    expect(b.maxY).toBeCloseTo(a.maxY, 0);
+    expect(back.entities.length).toBeGreaterThan(house.entities.length / 2);
+    expect(back.entities.some((e) => e.type === EntityType.Text)).toBe(true);
+    // The imported drawing saves and reopens.
+    expect(readDrawing(writeDrawing(back)).entities.length).toBe(back.entities.length);
+  });
+  it('round-trips geometry through DXB', () => {
+    const d = load('BRACKET.DC');
+    const { drawing: back } = importDxb(exportDxb(d), template());
+    const a = bounds(d);
+    const b = bounds(back);
+    expect(b.minX).toBeCloseTo(a.minX, 2);
+    expect(b.maxY).toBeCloseTo(a.maxY, 2);
+  });
+  it('converts clamped B-splines to Bezier chains', () => {
+    const ctrl = [{ x: 0, y: 0 }, { x: 1, y: 2 }, { x: 3, y: 2 }, { x: 4, y: 0 }, { x: 6, y: 1 }];
+    const knots = [0, 0, 0, 0, 0.5, 1, 1, 1, 1];
+    const bez = bsplineToBezier(3, knots, ctrl)!;
+    expect(bez).toHaveLength(7);
+    const samples = sampleBspline(3, knots, ctrl, null, 4);
+    expect(bez[3].x).toBeCloseTo(samples[samples.length >> 1].x, 6);
+    expect(bez[3].y).toBeCloseTo(samples[samples.length >> 1].y, 6);
   });
 });

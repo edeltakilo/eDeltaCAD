@@ -17,10 +17,13 @@ import { DcFormatError } from '../format/container';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
 import { writeDrawing } from '../format/writer';
+import { exportDxb, exportDxf, importDxb, importDxf } from '../format/exchange';
 import {
   downloadFile,
+  fileType,
   hasFilePickers,
   pickFilesToOpen,
+  pickWithInput,
   pickSaveHandle,
   withDcExtension,
   writeToHandle,
@@ -206,6 +209,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.OptionsPoint, Cmd.OptionsLine, Cmd.OptionsCircle, Cmd.OptionsShapes,
     Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
     Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
+    Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb,
     ...Object.values(EditCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
@@ -268,6 +272,7 @@ export class App implements DrawingWindowHost, ToolHost {
       Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew, Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.SelectChangeLayer,
       Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.FilePrint, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
+      Cmd.FileExportDxf, Cmd.FileExportDxb,
     ];
     const doc = this.mdi.active?.doc;
     switch (id) {
@@ -425,6 +430,16 @@ export class App implements DrawingWindowHost, ToolHost {
         this.refresh();
         return;
       }
+      case Cmd.FileImportDxf:
+        return this.importFile('dxf');
+      case Cmd.FileImportDxb:
+        return this.importFile('dxb');
+      case Cmd.FileExportDxf:
+        if (w) await this.exportFile(w.doc, 'dxf');
+        return;
+      case Cmd.FileExportDxb:
+        if (w) await this.exportFile(w.doc, 'dxb');
+        return;
       case Cmd.FilePrint:
         if (w) await printDialog(w.doc, w.view.visibleBounds(), () => printRegionDialog(w.doc, w.view.visibleBounds()));
         return;
@@ -1090,12 +1105,75 @@ export class App implements DrawingWindowHost, ToolHost {
     return true;
   }
 
+  /** File > Import: read a DXF or DXB file into a new drawing window. */
+  private async importFile(kind: 'dxf' | 'dxb'): Promise<void> {
+    if (!this.canAddWindow()) return;
+    const ext = `.${kind}`;
+    const label = kind === 'dxf' ? 'Drawing Exchange Format' : 'Drawing Exchange Binary';
+    let files;
+    try {
+      files = hasFilePickers() ? await pickFilesToOpen(fileType(label, ext), false) : await pickWithInput(`${ext},${ext.toUpperCase()}`);
+    } catch (e) {
+      await messageBox(`Cannot open the file.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+      return;
+    }
+    const f = files[0];
+    if (f) await this.importBytes(f.bytes, f.name, kind);
+  }
+
+  private async importBytes(bytes: Uint8Array, fileName: string, kind: 'dxf' | 'dxb'): Promise<void> {
+    try {
+      const template = readDrawing(templateBytes('DEFAULT.DC'));
+      const r = kind === 'dxf' ? importDxf(bytes, template) : importDxb(bytes, template);
+      const name = withDcExtension(fileName.replace(/\.(dxf|dxb)$/i, ''));
+      const win = this.addWindow(new DrawingDocument(r.drawing, name, false));
+      if (win) {
+        win.doc.modified = true;
+        win.viewAll();
+        win.updateTitle();
+      }
+      if (!r.drawing.entities.length) await messageBox(`${fileName} has no objects DeltaCad can show.`);
+      else if (r.skipped) this.status.setPrompt(`${r.skipped} objects in ${fileName} could not be imported.`);
+    } catch (e) {
+      await messageBox(`Cannot import ${fileName}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+    }
+  }
+
+  /** File > Export: write the drawing as DXF or DXB. */
+  private async exportFile(doc: DrawingDocument, kind: 'dxf' | 'dxb'): Promise<void> {
+    const ext = kind.toUpperCase();
+    let bytes: Uint8Array;
+    try {
+      bytes = kind === 'dxf' ? exportDxf(doc.drawing) : exportDxb(doc.drawing);
+    } catch (e) {
+      await messageBox(`Cannot export ${doc.name}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+      return;
+    }
+    const suggested = `${doc.name.replace(/\.dc$/i, '')}.${ext}`;
+    try {
+      if (hasFilePickers()) {
+        const handle = await pickSaveHandle(suggested, fileType(kind === 'dxf' ? 'Drawing Exchange Format' : 'Drawing Exchange Binary', `.${kind}`));
+        if (!handle) return;
+        await writeToHandle(handle, bytes);
+      } else {
+        const n = await promptText('Export', 'File name:', suggested);
+        if (!n) return;
+        downloadFile(new RegExp(`\\.${kind}$`, 'i').test(n) ? n : `${n}.${ext}`, bytes);
+      }
+    } catch (e) {
+      await messageBox(`Cannot export ${doc.name}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+    }
+  }
+
   async openFiles(files: File[]): Promise<void> {
     for (const f of files) {
       if (!this.canAddWindow()) return;
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
-        this.openBytes(bytes, f.name);
+        // Dropped DXF and DXB files are imported.
+        const kind = /\.(dxf|dxb)$/i.exec(f.name)?.[1].toLowerCase() as 'dxf' | 'dxb' | undefined;
+        if (kind) await this.importBytes(bytes, f.name, kind);
+        else this.openBytes(bytes, f.name);
       } catch (e) {
         const msg = e instanceof DcFormatError ? e.message : `Unexpected error: ${(e as Error).message}`;
         await messageBox(`Cannot open ${f.name}.\n\n${msg}`, 'DeltaCad', 'error');

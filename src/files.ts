@@ -15,7 +15,14 @@ interface PickerWindow {
   showSaveFilePicker?: (opts: unknown) => Promise<FileHandleLike>;
 }
 
-const DC_TYPES = [{ description: 'DeltaCad drawing', accept: { 'application/octet-stream': ['.dc', '.DC'] } }];
+export interface FileType {
+  description: string;
+  accept: Record<string, string[]>;
+}
+
+const DC_TYPES: FileType[] = [{ description: 'DeltaCad drawing', accept: { 'application/octet-stream': ['.dc', '.DC'] } }];
+
+export const fileType = (description: string, ext: string): FileType[] => [{ description, accept: { 'application/octet-stream': [ext.toLowerCase(), ext.toUpperCase()] } }];
 
 export interface OpenedFile {
   name: string;
@@ -29,10 +36,10 @@ export function hasFilePickers(): boolean {
 }
 
 /** Show the system Open dialog. Returns [] when cancelled. */
-export async function pickFilesToOpen(): Promise<OpenedFile[]> {
+export async function pickFilesToOpen(types: FileType[] = DC_TYPES, multiple = true): Promise<OpenedFile[]> {
   const w = window as unknown as PickerWindow;
   try {
-    const handles = await w.showOpenFilePicker!({ multiple: true, types: DC_TYPES });
+    const handles = await w.showOpenFilePicker!({ multiple, types });
     return Promise.all(
       handles.map(async (h) => {
         const f = await h.getFile();
@@ -46,10 +53,10 @@ export async function pickFilesToOpen(): Promise<OpenedFile[]> {
 }
 
 /** Show the system Save As dialog. Returns null when cancelled. */
-export async function pickSaveHandle(suggestedName: string): Promise<FileHandleLike | null> {
+export async function pickSaveHandle(suggestedName: string, types: FileType[] = DC_TYPES): Promise<FileHandleLike | null> {
   const w = window as unknown as PickerWindow;
   try {
-    return await w.showSaveFilePicker!({ suggestedName, types: DC_TYPES });
+    return await w.showSaveFilePicker!({ suggestedName, types });
   } catch (e) {
     if ((e as Error).name === 'AbortError') return null;
     throw e;
@@ -78,4 +85,25 @@ export function downloadFile(name: string, bytes: Uint8Array): void {
 /** "Sheet1" -> "Sheet1.DC"; keeps an existing extension. */
 export function withDcExtension(name: string): string {
   return /\.dc$/i.test(name) ? name : `${name}.DC`;
+}
+
+/** Fallback open: a one-off file input. Resolves [] if nothing is picked. */
+export function pickWithInput(accept: string): Promise<OpenedFile[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.style.display = 'none';
+    input.addEventListener('change', async () => {
+      const files = [...(input.files ?? [])];
+      input.remove();
+      resolve(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
+    });
+    input.addEventListener('cancel', () => {
+      input.remove();
+      resolve([]);
+    });
+    document.body.append(input);
+    input.click();
+  });
 }
