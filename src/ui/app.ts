@@ -15,11 +15,18 @@ import {
   writeToHandle,
   type FileHandleLike,
 } from '../files';
-import type { Pt } from '../render/geometry';
+import { centerOf, midpointNear, translation, type NewProps } from '../edit/entities';
+import { entityPrimitives, buildContext, type Pt } from '../render/geometry';
+import * as Draw from '../tools/draw';
+import * as Sel from '../tools/select';
+import type { Clipboard } from '../tools/select';
+import type { Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
 import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
 import { DrawingWindow, SMALL_ZOOM_STEP, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
+import { EntryError, parseEntry } from './entry';
+import { TEMPLATE_DATA } from './templateData';
 import { MAX_WINDOWS, MdiClient } from './mdi';
 import { MenuBar } from './menubar';
 import { ACCELERATORS, MENUS } from './menuData';
@@ -49,17 +56,78 @@ export const TEMPLATES = [
   'mmSIZE_A6.DC',
 ];
 
-/** A command waiting for clicks in the drawing (View Box, Center on Point, ...). */
-interface Tool {
-  name: string;
-  prompt(): string;
-  click(w: DrawingWindow, p: Pt): void;
-  overlay?(w: DrawingWindow, ctx: CanvasRenderingContext2D): void;
+/** A template's bytes, embedded in the app so File > New works offline. */
+function templateBytes(name: string): Uint8Array {
+  const b64 = TEMPLATE_DATA[name];
+  if (!b64) throw new Error('template not found');
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
 const WINDOW_LIST_BASE = 9100;
 
-export class App implements DrawingWindowHost {
+/** Edit menu command ids. */
+export const EditCmd = {
+  Undo: 8027,
+  Redo: 8026,
+  Cut: 8028,
+  Copy: 8029,
+  Paste: 8030,
+  Delete: 8032,
+  SelectAll: 8033,
+  UnselectAll: 8034,
+} as const;
+
+/** Drawing and editing commands that take input in the drawing. */
+const TOOLS: Record<number, ToolFactory> = {
+  8064: (h) => new Draw.PointTool(h),
+  8070: (h) => new Draw.LineTool(h),
+  8071: (h) => new Draw.ContinuedLineTool(h),
+  8072: (h) => new Draw.AxisLineTool(h, false),
+  8073: (h) => new Draw.AxisLineTool(h, true),
+  8074: (h) => new Draw.AngledLineTool(h, false),
+  8075: (h) => new Draw.AngledLineTool(h, true),
+  8076: (h) => new Draw.ParallelLineTool(h),
+  8079: (h) => new Draw.CircleTool(h),
+  8080: (h) => new Draw.CircleBoxTool(h),
+  8081: (h) => new Draw.CircleThreePointTool(h),
+  8083: (h) => new Draw.ArcCenterTool(h),
+  8084: (h) => new Draw.ArcThreePointTool(h),
+  8085: (h) => new Draw.EllipseTool(h),
+  8088: (h) => new Draw.ParallelCircleTool(h),
+  8089: (h) => new Draw.TwoPointCircleTool(h),
+  8090: (h) => new Draw.TwoPointArcTool(h),
+  8093: (h) => new Draw.RectangleTool(h, false),
+  8094: (h) => new Draw.RectangleTool(h, true),
+  8095: (h) => new Draw.ThreePointShapeTool(h, false),
+  8096: (h) => new Draw.ThreePointShapeTool(h, true),
+  8097: (h) => new Draw.MultiSidedTool(h),
+  8098: (h) => new Draw.PolyPointTool(h, 'polygon'),
+  8105: (h) => new Draw.TextTool(h),
+  8128: (h) => new Draw.PolyPointTool(h, 'spline'),
+  8129: (h) => new Draw.PolyPointTool(h, 'closedSpline'),
+  8037: (h) => new Sel.SelectTool(h),
+  8049: (h) => new Sel.SelectPolygonTool(h),
+  8038: (h) => new Sel.BasePointTool(h),
+  8039: (h) => new Sel.MoveTool(h),
+  8040: (h) => new Sel.RotateTool(h),
+  8041: (h) => new Sel.MirrorTool(h),
+  8042: (h) => new Sel.ScaleTool(h),
+  8044: (h) => new Sel.EraseSelectedTool(h),
+  8054: (h) => new Sel.EraseObjectTool(h),
+  8060: (h) => new Sel.ZOrderTool(h, true),
+  8061: (h) => new Sel.ZOrderTool(h, false),
+};
+
+/** Toolbar tabs that end the command and clear the selection when picked. */
+const DRAWING_TABS = new Set(['Point', 'Line', 'Circle', 'Shapes', 'Text', 'Dimension', 'Spline']);
+
+/** How close (in screen pixels) the cursor must be to pick an object or snap to a point. */
+export const PICK_PIXELS = 6;
+export const SNAP_PIXELS = 10;
+/** Grid spacing in paper inches (DeltaCad's default grid is 0.25). */
+export const GRID_SPACING = 0.25;
+
+export class App implements DrawingWindowHost, ToolHost {
   readonly el: HTMLElement;
   readonly menubar: MenuBar;
   readonly toolbar: Toolbar;
@@ -68,7 +136,16 @@ export class App implements DrawingWindowHost {
   private fileInput: HTMLInputElement;
   private sheetCounter = 0;
   private tool: Tool | null = null;
+  /** The drawing command a View command interrupted; it resumes afterwards. */
+  private suspended: Tool | null = null;
   private entry = '';
+  /** Where the cursor is after snapping, and whether it snapped to something. */
+  private cursor: Pt | null = null;
+  private snapped = false;
+  private hover: number | null = null;
+  private clipboard: Clipboard | null = null;
+  basePoint: Pt | null = null;
+  lastPoint: Pt | null = null;
   private offsetMode = false;
   private snap: SnapMode = 'nearest';
   private snapCenter = false;
@@ -84,6 +161,8 @@ export class App implements DrawingWindowHost {
     Cmd.SnapNearest, Cmd.SnapGrid, Cmd.SnapOff, Cmd.ViewToolbar, Cmd.ViewStatusbar,
     Cmd.WindowTile, Cmd.WindowTileHoriz, Cmd.WindowTileVert, Cmd.WindowCascade, Cmd.WindowArrangeIcons,
     Cmd.WindowCloseAll, Cmd.WindowNew, Cmd.HelpAbout, Cmd.HelpLicense,
+    ...Object.values(EditCmd),
+    ...Object.keys(TOOLS).map(Number),
   ]);
 
   constructor(root: HTMLElement) {
@@ -143,6 +222,23 @@ export class App implements DrawingWindowHost {
       Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew,
     ];
+    const doc = this.mdi.active?.doc;
+    switch (id) {
+      case EditCmd.Undo:
+        return !!doc?.canUndo;
+      case EditCmd.Redo:
+        return !!doc?.canRedo;
+      case EditCmd.Cut:
+      case EditCmd.Copy:
+      case EditCmd.Delete:
+      case EditCmd.UnselectAll:
+        return !!doc?.selection.size;
+      case EditCmd.Paste:
+        return !!doc && !!this.clipboard;
+      case EditCmd.SelectAll:
+        return !!doc;
+    }
+    if (TOOLS[id]) return !!doc;
     if (needsDrawing.includes(id)) return !!this.mdi.active;
     return true;
   }
@@ -179,7 +275,7 @@ export class App implements DrawingWindowHost {
     });
   }
 
-  private refresh(): void {
+  refresh(): void {
     this.menubar.setMenus(this.menus());
     const w = this.active;
     document.title = this.mdi.active ? `DeltaCad - [${this.mdi.active.title}]` : 'DeltaCad';
@@ -202,17 +298,21 @@ export class App implements DrawingWindowHost {
   private updatePrompt(): void {
     if (!this.mdi.windows.length) {
       this.status.setPrompt('Select File New or File Open to start a drawing');
+    } else if (this.message_) {
+      // A tool's one-off message stays until the next input.
+      this.status.setPrompt(this.message_);
+      this.message_ = '';
     } else if (this.tool) {
       this.status.setPrompt(this.tool.prompt());
     } else {
       const t = this.toolbar.tab;
       const b = t.buttons[this.toolbar.activeIndex];
-      this.status.setPrompt(b ? `${b.tip}: not available yet in eDeltaCAD` : '');
+      this.status.setPrompt(b && !TOOLS[b.id] && !this.implemented.has(b.id) ? `${b.tip}: not available yet in eDeltaCAD` : '');
     }
   }
 
   private updateMouse(): void {
-    const p = this.mouse;
+    const p = this.cursor ?? this.mouse;
     this.status.setMouse(p ? `${p.x.toFixed(4)}, ${p.y.toFixed(4)}` : '');
   }
 
@@ -224,6 +324,10 @@ export class App implements DrawingWindowHost {
     if (id >= WINDOW_LIST_BASE) {
       const target = this.mdi.windows[id - WINDOW_LIST_BASE];
       if (target) this.mdi.activate(target);
+      return;
+    }
+    if (TOOLS[id]) {
+      this.startCommand(id);
       return;
     }
     switch (id) {
@@ -267,14 +371,50 @@ export class App implements DrawingWindowHost {
         this.startViewBox();
         return;
       case Cmd.ViewPoint:
-        this.setTool({
-          name: 'Center on point',
+        this.startViewTool({
+          id: Cmd.ViewPoint,
+          tab: 'View',
           prompt: () => 'Select point to center the view on, or enter X,Y',
-          click: (win, p) => {
-            win.centerOn(p);
-            this.setTool(null);
+          point: (p) => {
+            this.active?.centerOn(p);
+            this.endViewTool();
           },
         });
+        return;
+      case EditCmd.Undo:
+      case EditCmd.Redo: {
+        const doc = this.mdi.active?.doc;
+        if (!doc) return;
+        this.tool?.cancel?.();
+        if (id === EditCmd.Undo) doc.undo();
+        else doc.redo();
+        this.refresh();
+        return;
+      }
+      case EditCmd.Cut:
+      case EditCmd.Copy:
+        this.copySelection(id === EditCmd.Cut);
+        return;
+      case EditCmd.Paste:
+        if (this.clipboard) {
+          this.toolbar.showCommand(EditCmd.Paste);
+          this.setTool(new Sel.PasteTool(this, this.clipboard));
+        }
+        return;
+      case EditCmd.Delete:
+        Sel.eraseSelection(this);
+        this.refresh();
+        return;
+      case EditCmd.SelectAll: {
+        const doc = this.mdi.active?.doc;
+        if (!doc) return;
+        doc.selection = new Set(doc.drawing.entities.map((_, i) => i));
+        this.startCommand(Sel.SelectCmd.Select);
+        return;
+      }
+      case EditCmd.UnselectAll:
+        this.clearSelection();
+        this.refresh();
         return;
       case Cmd.SnapNearest:
       case Cmd.SnapGrid:
@@ -410,31 +550,68 @@ export class App implements DrawingWindowHost {
 
   private setTool(t: Tool | null): void {
     this.tool = t;
+    this.suspended = null;
     this.entry = '';
+    this.message_ = '';
     this.status.setEntry('');
-    for (const w of this.mdi.windows) w.render();
+    this.hover = null;
+    this.renderAll();
     this.updatePrompt();
+  }
+
+  /** Start a drawing or editing command by its menu id. */
+  startCommand(id: number): void {
+    const f = TOOLS[id];
+    if (!f || !this.active) return;
+    // Show the command's tab and button first: picking a tab may end the current command.
+    this.toolbar.showCommand(id);
+    this.setTool(f(this));
+  }
+
+  /** View commands interrupt a drawing command instead of ending it. */
+  private startViewTool(t: Tool): void {
+    const prev = this.tool && this.tool.tab !== 'View' ? this.tool : this.suspended;
+    this.toolbar.showCommand(t.id);
+    this.setTool(t);
+    this.suspended = prev;
+  }
+
+  private endViewTool(): void {
+    const prev = this.suspended;
+    this.setTool(null);
+    if (prev) {
+      this.tool = prev;
+      this.renderAll();
+      this.updatePrompt();
+    }
   }
 
   private startViewBox(): void {
     let first: Pt | null = null;
-    this.setTool({
-      name: 'View box',
+    this.startViewTool({
+      id: Cmd.ViewBox,
+      tab: 'View',
       prompt: () => (first ? 'Select second corner of the view box' : 'Select first corner of the view box'),
-      click: (w, p) => {
+      point: (p) => {
         if (!first) {
           first = p;
           this.updatePrompt();
           return;
         }
         const a = first;
-        this.setTool(null);
-        w.viewBox({ minX: Math.min(a.x, p.x), minY: Math.min(a.y, p.y), maxX: Math.max(a.x, p.x), maxY: Math.max(a.y, p.y) });
+        const w = this.active;
+        this.endViewTool();
+        w?.viewBox({ minX: Math.min(a.x, p.x), minY: Math.min(a.y, p.y), maxX: Math.max(a.x, p.x), maxY: Math.max(a.y, p.y) });
       },
-      overlay: (w, ctx) => {
-        if (!first || !this.mouse) return;
+      cancel: () => {
+        if (!first) return false;
+        first = null;
+        return true;
+      },
+      overlay: (ctx, w, cursor) => {
+        if (!first || !cursor) return;
         const a = w.view.toScreen(first);
-        const b = w.view.toScreen(this.mouse);
+        const b = w.view.toScreen(cursor);
         ctx.save();
         ctx.strokeStyle = w.background === 'black' ? '#fff' : '#000';
         ctx.setLineDash([4, 4]);
@@ -445,12 +622,127 @@ export class App implements DrawingWindowHost {
     });
   }
 
+  private renderAll(): void {
+    for (const w of this.mdi.windows) w.render();
+  }
+
+  private clearSelection(): void {
+    for (const w of this.mdi.windows) w.doc.selection.clear();
+    this.renderAll();
+  }
+
+  private copySelection(cut: boolean): void {
+    const doc = this.mdi.active?.doc;
+    if (!doc || !doc.selection.size) return;
+    const sel = [...doc.selection].sort((a, b) => a - b);
+    const b = doc.hits.boundsOf(doc.selection);
+    const base = this.basePoint ?? (b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : { x: 0, y: 0 });
+    this.clipboard = { entities: sel.map((i) => doc.drawing.entities[i]), base, source: doc.drawing };
+    if (cut) Sel.eraseSelection(this);
+    this.refresh();
+  }
+
+  // ---- ToolHost ----
+
+  private message_ = '';
+
+  get doc() {
+    return this.active!.doc;
+  }
+
+  get win() {
+    return this.active!;
+  }
+
+  props(tab: string): NewProps {
+    const p = this.toolbar.props.get(tab) ?? { color: 0, lineType: 0, lineWeight: 1 };
+    const layer = this.mdi.active?.doc.drawing.header.currentLayer ?? 0;
+    if (tab === 'Point') {
+      // Permanent points are kept; temporary points are construction marks (line type 0).
+      return { color: p.color, lineType: this.toolbar.toggles.get('perm') ? 1 : 0, lineWeight: this.toolbar.pointWeight, layer };
+    }
+    return { ...p, layer };
+  }
+
+  textSettings(): TextSettings {
+    const t = this.toolbar.text;
+    return {
+      font: { face: t.font, bold: t.style.includes('Bold'), italic: t.style.includes('Italic') },
+      height: parseFloat(t.height) || 12,
+      angle: 0,
+    };
+  }
+
+  copyMode(): boolean {
+    return !!this.toolbar.toggles.get('copy');
+  }
+
+  message(text: string): void {
+    this.message_ = text;
+    this.status.setPrompt(text);
+  }
+
+  askText(title: string, label: string, value: string): Promise<string | null> {
+    return promptText(title, label, value);
+  }
+
+  // ---- Snapping and picking ----
+
+  private pickTolerance(w: DrawingWindow): number {
+    return PICK_PIXELS / w.view.pxPerUnit;
+  }
+
+  /** Object under the cursor that the current step can pick. */
+  private pick(w: DrawingWindow, raw: Pt): number | null {
+    const t = this.tool;
+    if (!t?.picksObjects?.()) return null;
+    const ents = w.doc.drawing.entities;
+    return w.doc.hits.hit(raw, this.pickTolerance(w), t.accepts ? (i) => t.accepts!(ents[i], i) : undefined);
+  }
+
+  /** Apply the snap mode to a cursor position. `use` spends the one-shot snaps. */
+  private snapPoint(w: DrawingWindow, raw: Pt, use: boolean): { p: Pt; snapped: boolean } {
+    const doc = w.doc;
+    if (this.snap === 'grid') {
+      const g = GRID_SPACING * doc.scale;
+      return { p: { x: Math.round(raw.x / g) * g, y: Math.round(raw.y / g) * g }, snapped: true };
+    }
+    if (this.snap === 'off') return { p: raw, snapped: false };
+    const ents = doc.drawing.entities;
+    if (this.snapCenter || this.snapMid) {
+      const tol = this.pickTolerance(w);
+      const i = doc.hits.hit(raw, tol, (k) => (this.snapCenter ? centerOf(ents[k]) : midpointNear(ents[k], raw)) !== null);
+      const q = i === null ? null : this.snapCenter ? centerOf(ents[i]) : midpointNear(ents[i], raw);
+      if (q) {
+        if (use) {
+          this.snapCenter = this.snapMid = false;
+          this.status.setSnap(this.snap, false, false);
+        }
+        return { p: q, snapped: true };
+      }
+    }
+    const tol = SNAP_PIXELS / w.view.pxPerUnit;
+    let best: Pt | null = null;
+    let bestD = tol;
+    for (const q of doc.snapPoints) {
+      const dd = Math.abs(q.x - raw.x) + Math.abs(q.y - raw.y);
+      if (dd > 2 * tol) continue;
+      const d = Math.hypot(q.x - raw.x, q.y - raw.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    return best ? { p: { ...best }, snapped: true } : { p: raw, snapped: false };
+  }
+
   // ---- Toolbar ----
 
   private runButton(tab: ToolbarTab, id: number): void {
     const i = tab.buttons.findIndex((b) => b.id === id);
     if (tab.name !== 'View') this.setTool(null);
     if (this.implemented.has(id)) {
+      if (i >= 0) this.toolbar.setActiveButton(i);
       void this.run(id);
       return;
     }
@@ -464,14 +756,33 @@ export class App implements DrawingWindowHost {
       if (w) w.doc.drawing.header.currentLayer = this.toolbar.currentLayer;
       return;
     }
+    if (id === 'eraseTemp') {
+      // Temporary points are point objects with line type 0.
+      const doc = this.mdi.active?.doc;
+      if (doc) {
+        const keep = doc.drawing.entities.filter((e) => !(e.type === 0 && e.lineType === 0));
+        if (keep.length !== doc.drawing.entities.length) doc.commit('Erase temp points', keep);
+      }
+      return;
+    }
     const label = id.replace(/([A-Z])/g, ' $1').toLowerCase();
     this.status.setPrompt(`The ${label} button is not available yet in eDeltaCAD`);
   }
 
   private tabChanged(tab: ToolbarTab, prev: ToolbarTab): void {
-    // Picking any tab except View ends the command in progress.
-    if (tab.name !== 'View' && prev.name !== tab.name) this.setTool(null);
+    // Picking any tab except View ends the command in progress; drawing tabs also clear the selection.
+    if (tab.name !== 'View' && prev.name !== tab.name) {
+      this.setTool(null);
+      if (DRAWING_TABS.has(tab.name)) this.clearSelection();
+    }
+    if (tab.name !== 'View' && !this.tool) this.startTabCommand();
     this.updatePrompt();
+  }
+
+  /** The current tab's pressed button is the command that runs, as in DeltaCad. */
+  private startTabCommand(): void {
+    const b = this.toolbar.tab.buttons[this.toolbar.activeIndex];
+    if (b && TOOLS[b.id] && this.active) this.setTool(TOOLS[b.id](this));
   }
 
   // ---- Files ----
@@ -492,7 +803,13 @@ export class App implements DrawingWindowHost {
   private addWindow(doc: DrawingDocument): DrawingWindow | null {
     if (!this.canAddWindow()) return null;
     const w = new DrawingWindow(doc, this);
+    doc.onChange.push(() => {
+      w.updateTitle();
+      w.render();
+      if (w === this.mdi.active) document.title = `DeltaCad - [${w.title}]`;
+    });
     this.mdi.add(w);
+    if (!this.tool) this.startTabCommand();
     this.refresh();
     return w;
   }
@@ -502,9 +819,7 @@ export class App implements DrawingWindowHost {
     const name = await chooseTemplate(TEMPLATES);
     if (!name) return;
     try {
-      const res = await fetch(`new/${name}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const drawing = readDrawing(new Uint8Array(await res.arrayBuffer()));
+      const drawing = readDrawing(templateBytes(name));
       this.addWindow(new DrawingDocument(drawing, this.nextSheetName(), false));
     } catch (e) {
       await messageBox(`Could not load the template ${name}: ${(e as Error).message}`, 'DeltaCad', 'error');
@@ -642,6 +957,13 @@ export class App implements DrawingWindowHost {
       if (e.type !== 'keydown') return;
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
+      // Ctrl+Enter starts a new line in text.
+      if (e.key === 'Enter' && e.ctrlKey && this.tool?.takesText?.()) {
+        e.preventDefault();
+        this.entry += '\n';
+        this.showEntry();
+        return;
+      }
       const key = keyName(e);
       const id = this.accelerators().get(key);
       if (id !== undefined) {
@@ -659,10 +981,20 @@ export class App implements DrawingWindowHost {
   /** Everything typed goes to the status bar's Data Entry Line. */
   private dataEntryKey(e: KeyboardEvent): void {
     if (!this.mdi.windows.length) return;
+    const doc = this.active?.doc;
     if (e.key === 'Escape') {
       e.preventDefault();
+      this.escape();
+      return;
+    }
+    if (e.key === 'Delete') {
+      e.preventDefault();
+      // Del clears what was typed; with nothing typed it erases objects.
       if (this.entry) this.entry = '';
-      else this.setTool(null);
+      else if (doc?.selection.size) {
+        Sel.eraseSelection(this);
+        this.refresh();
+      } else if (doc) this.startCommand(Sel.SelectCmd.EraseObject);
     } else if (e.key === 'Backspace') {
       e.preventDefault();
       this.entry = this.entry.slice(0, -1);
@@ -670,31 +1002,110 @@ export class App implements DrawingWindowHost {
       e.preventDefault();
       this.submitEntry();
       return;
+    } else if (e.key.startsWith('Arrow') && !this.entry && doc?.selection.size && this.active) {
+      // Arrow keys nudge the selection by one pixel.
+      e.preventDefault();
+      const px = 1 / this.active.view.pxPerUnit;
+      const dx = e.key === 'ArrowLeft' ? -px : e.key === 'ArrowRight' ? px : 0;
+      const dy = e.key === 'ArrowDown' ? -px : e.key === 'ArrowUp' ? px : 0;
+      const keepCopy = !!this.toolbar.toggles.get('copy');
+      this.toolbar.toggles.set('copy', false);
+      Sel.transformSelection(this, 'Nudge', translation(dx, dy));
+      this.toolbar.toggles.set('copy', keepCopy);
+      this.refresh();
+      return;
     } else if (e.key.length === 1) {
       e.preventDefault();
       this.entry += e.key;
     } else return;
-    this.status.setEntry(this.entry);
+    this.showEntry();
+  }
+
+  private showEntry(): void {
+    this.status.setEntry(this.entry.replace(/\n/g, ' ¶ '));
+  }
+
+  /** Esc clears typing, then drops a half-made object, then ends the command and unselects everything. */
+  private escape(): void {
+    if (this.entry) {
+      this.entry = '';
+      this.showEntry();
+      return;
+    }
+    if (this.tool?.cancel?.()) {
+      this.renderAll();
+      this.updatePrompt();
+      return;
+    }
+    if (this.tool?.tab === 'View' && this.suspended) {
+      this.endViewTool();
+      return;
+    }
+    this.setTool(null);
+    this.clearSelection();
+    this.refresh();
   }
 
   private submitEntry(): void {
-    const text = this.entry.trim();
+    const raw = this.entry;
+    const text = raw.trim();
     this.entry = '';
     this.status.setEntry('');
-    const w = this.active;
-    if (!text || !w || !this.tool) return;
-    const m = text.match(/^\s*(-?[\d.]+(?:e-?\d+)?)\s*[,; ]\s*(-?[\d.]+(?:e-?\d+)?)\s*$/i);
-    if (!m) {
-      this.status.setPrompt(`Cannot read "${text}". ${this.tool.prompt()}`);
+    const t = this.tool;
+    if (!this.active || !t) return;
+    if (t.takesText?.()) {
+      if (raw) t.text?.(raw.replace(/\s+$/, ''));
+      else t.enter?.();
+      this.afterInput();
       return;
     }
-    const clamp = (v: number) => Math.max(-100000, Math.min(100000, v));
-    this.tool.click(w, { x: clamp(parseFloat(m[1])), y: clamp(parseFloat(m[2])) });
+    if (!text) {
+      t.enter?.();
+      this.afterInput();
+      return;
+    }
+    let nums: number[];
+    try {
+      nums = parseEntry(text);
+    } catch (err) {
+      const why = err instanceof EntryError ? err.message : 'Cannot read it';
+      this.status.setPrompt(`${why}: "${text}". ${t.prompt()}`);
+      return;
+    }
+    if (nums.length === 1) {
+      if (!t.number?.(nums[0])) {
+        this.status.setPrompt(`Enter X,Y here. ${t.prompt()}`);
+        return;
+      }
+    } else if (nums.length === 2) {
+      if (!t.pair?.(nums[0], nums[1])) {
+        if (!t.point) {
+          this.status.setPrompt(`A point is not used here. ${t.prompt()}`);
+          return;
+        }
+        // In offset mode a pair is relative to the last point entered.
+        const origin = this.offsetMode ? (t.anchor?.() ?? this.lastPoint ?? { x: 0, y: 0 }) : { x: 0, y: 0 };
+        const p = { x: origin.x + nums[0], y: origin.y + nums[1] };
+        this.lastPoint = p;
+        t.point(p, { ctrl: false, shift: false });
+      }
+    } else {
+      this.status.setPrompt(`Enter one number or X,Y. ${t.prompt()}`);
+      return;
+    }
+    this.afterInput();
+  }
+
+  private afterInput(): void {
+    if (this.active) this.updateCursor(this.active, this.mouse);
+    this.refresh();
+    this.renderAll();
   }
 
   // ---- DrawingWindowHost ----
 
   activate(w: DrawingWindow): void {
+    if (this.mdi.active !== w) this.tool?.cancel?.();
     this.mdi.activate(w);
   }
 
@@ -711,22 +1122,101 @@ export class App implements DrawingWindowHost {
     this.mdi.toggleMaximize(w);
   }
 
+  /** Work out the snapped cursor and the object under it. */
+  private updateCursor(w: DrawingWindow, raw: Pt | null): void {
+    if (!raw) {
+      this.cursor = null;
+      this.snapped = false;
+      this.hover = null;
+      return;
+    }
+    this.hover = this.pick(w, raw);
+    if (this.hover !== null) {
+      this.cursor = raw;
+      this.snapped = false;
+    } else {
+      const s = this.snapPoint(w, raw, false);
+      this.cursor = s.p;
+      this.snapped = s.snapped && this.snap === 'nearest';
+    }
+  }
+
   mouseMoved(w: DrawingWindow, p: Pt | null): void {
     this.mouse = p;
+    const before = this.hover;
+    this.updateCursor(w, p);
     this.updateMouse();
-    if (this.tool?.overlay) w.render();
+    if (this.tool || before !== this.hover) w.render();
   }
 
   viewChanged(w: DrawingWindow): void {
     if (w === this.active) this.status.setScale(w.view.viewScale);
   }
 
-  canvasClick(w: DrawingWindow, p: Pt): void {
-    this.tool?.click(w, p);
+  canvasClick(w: DrawingWindow, raw: Pt, e: MouseEvent): void {
+    const t = this.tool;
+    if (!t || w !== this.active) return;
+    const mods: Modifiers = { ctrl: e.ctrlKey, shift: e.shiftKey };
+    const hit = this.pick(w, raw);
+    if (hit !== null && t.object) {
+      t.object(hit, raw, mods);
+    } else if (t.point) {
+      const { p } = this.snapPoint(w, raw, true);
+      this.lastPoint = p;
+      t.point(p, mods);
+    }
+    this.afterInput();
+  }
+
+  canvasRightClick(w: DrawingWindow): void {
+    if (w !== this.active) return;
+    // A right click does exactly what Enter does.
+    this.submitEntry();
+  }
+
+  highlight(w: DrawingWindow): ReadonlySet<number> | undefined {
+    const sel = w.doc.selection;
+    if (w !== this.active || this.hover === null) return sel.size ? sel : undefined;
+    return new Set([...sel, this.hover]);
   }
 
   drawOverlay(w: DrawingWindow, ctx: CanvasRenderingContext2D): void {
-    this.tool?.overlay?.(w, ctx);
+    if (w !== this.active) return;
+    const t = this.tool;
+    const c = this.cursor;
+    if (t?.preview && c) {
+      const ents = t.preview(c);
+      if (ents.length) {
+        const bc = buildContext(w.doc.drawing);
+        w.drawPrims(ents.flatMap((e) => entityPrimitives(e, bc)));
+      }
+    }
+    t?.overlay?.(ctx, w, c);
+    if (c && this.snapped && t?.point) {
+      // A small crosshair marks the snap point.
+      const s = w.view.toScreen(c);
+      const x = Math.round(s.x) + 0.5;
+      const y = Math.round(s.y) + 0.5;
+      ctx.save();
+      ctx.strokeStyle = '#ff0000';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x - 6, y);
+      ctx.lineTo(x + 6, y);
+      ctx.moveTo(x, y - 6);
+      ctx.lineTo(x, y + 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const base = this.basePoint;
+    if (base && w.doc.selection.size) {
+      const s = w.view.toScreen(base);
+      ctx.save();
+      ctx.strokeStyle = '#0000ff';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(s.x) - 3.5, Math.round(s.y) - 3.5, 7, 7);
+      ctx.restore();
+    }
   }
 }
 

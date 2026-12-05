@@ -50,3 +50,17 @@ describe('toolbar', () => {
     for (const t of TOOLBAR_TABS) for (const b of t.buttons) expect(ids.has(b.id), `${t.name}: ${b.tip}`).toBe(true);
   });
 });
+
+describe('templates', () => {
+  it('embeds every File > New template and each one opens', async () => {
+    const { TEMPLATES } = await import('../src/ui/app');
+    const { TEMPLATE_DATA } = await import('../src/ui/templateData');
+    const { readDrawing } = await import('../src/format/reader');
+    for (const name of TEMPLATES) {
+      const b64 = TEMPLATE_DATA[name];
+      expect(b64, name).toBeTruthy();
+      const d = readDrawing(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      expect(d.version).toBeGreaterThanOrEqual(700);
+    }
+  });
+});

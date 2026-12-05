@@ -46,7 +46,12 @@ export interface Style {
   lineWeight: number;
 }
 
-export type Primitive =
+export type Primitive = PrimitiveShape & {
+  /** Index of the top-level entity this primitive was drawn for. */
+  owner?: number;
+};
+
+export type PrimitiveShape =
   | { kind: 'stroke'; pts: Pt[]; closed: boolean; style: Style; arrows?: 'end' | 'both' }
   | { kind: 'fill'; pts: Pt[]; style: Style; hatch: boolean }
   | {
@@ -438,7 +443,11 @@ export function buildContext(drawing: DcDrawing): BuildContext {
 export function drawingPrimitives(drawing: DcDrawing): Primitive[] {
   const ctx = buildContext(drawing);
   const out: Primitive[] = [];
-  for (const e of drawing.entities) entityPrimitives(e, ctx, IDENTITY, out);
+  drawing.entities.forEach((e, i) => {
+    const start = out.length;
+    entityPrimitives(e, ctx, IDENTITY, out);
+    for (let k = start; k < out.length; k++) out[k].owner = i;
+  });
   return out;
 }
 

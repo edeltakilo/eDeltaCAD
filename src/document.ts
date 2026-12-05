@@ -1,14 +1,37 @@
 /**
  * An open drawing: the parsed file plus the derived primitives used for display.
  */
+import { objectPoints } from './edit/entities';
+import { HitIndex } from './edit/hit';
 import type { FileHandleLike } from './files';
-import type { DcDrawing } from './format/types';
-import type { Bounds, Primitive } from './render/geometry';
+import type { DcDrawing, DcEntity, DcFont, DcGroup } from './format/types';
+import type { Bounds, Primitive, Pt } from './render/geometry';
 import { drawingPrimitives, primitiveBounds } from './render/geometry';
 import type { FontInfo, RenderSettings } from './render/renderer';
 import { fontsFromDrawing, settingsFromDrawing } from './render/renderer';
 
+/** Everything an edit can change, kept whole so undo and redo are simple swaps. */
+interface Snapshot {
+  label: string;
+  entities: DcEntity[];
+  groups: DcGroup[];
+  fonts: DcFont[];
+  selection: number[];
+}
+
+/** DeltaCad keeps many undo levels; this caps memory on long sessions. */
+export const UNDO_LEVELS = 200;
+
 export class DrawingDocument {
+  /** Selected entities, by index into drawing.entities. */
+  selection = new Set<number>();
+  private undoStack: Snapshot[] = [];
+  private redoStack: Snapshot[] = [];
+  private hitIndex: HitIndex | null = null;
+  private snapCache: Pt[] | null = null;
+  /** Called after every change to the drawing (edits, undo, redo). */
+  onChange: (() => void)[] = [];
+
   prims: Primitive[] = [];
   bounds: Bounds | null = null;
   settings!: RenderSettings;
@@ -32,6 +55,93 @@ export class DrawingDocument {
     this.bounds = primitiveBounds(this.prims);
     this.settings = settingsFromDrawing(this.drawing);
     this.fonts = fontsFromDrawing(this.drawing);
+    this.hitIndex = null;
+    this.snapCache = null;
+  }
+
+  get hits(): HitIndex {
+    return (this.hitIndex ??= new HitIndex(this.prims));
+  }
+
+  /** Every object point of the drawing, for Snap to Nearest Point. */
+  get snapPoints(): Pt[] {
+    if (!this.snapCache) {
+      const out: Pt[] = [];
+      for (const e of this.drawing.entities) objectPoints(e, this.drawing, out);
+      this.snapCache = out;
+    }
+    return this.snapCache;
+  }
+
+  private snapshot(label: string): Snapshot {
+    return {
+      label,
+      entities: this.drawing.entities,
+      groups: this.drawing.groups,
+      fonts: this.drawing.header.fonts,
+      selection: [...this.selection],
+    };
+  }
+
+  private restore(s: Snapshot): void {
+    this.drawing.entities = s.entities;
+    this.drawing.groups = s.groups;
+    this.drawing.header.fonts = s.fonts;
+    this.selection = new Set(s.selection);
+  }
+
+  /**
+   * Replace the drawing's entities as one undoable step. `selection` is the
+   * selection afterwards (indices into the new list); it defaults to none.
+   */
+  commit(label: string, entities: DcEntity[], opts: { selection?: Iterable<number>; fonts?: DcFont[]; groups?: DcGroup[] } = {}): void {
+    this.undoStack.push(this.snapshot(label));
+    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
+    this.redoStack = [];
+    this.drawing.entities = entities;
+    if (opts.fonts) this.drawing.header.fonts = opts.fonts;
+    if (opts.groups) this.drawing.groups = opts.groups;
+    this.selection = new Set(opts.selection ?? []);
+    this.changed();
+  }
+
+  /** Add entities at the top of the drawing order. Returns their indices. */
+  add(label: string, entities: DcEntity[], fonts?: DcFont[]): number[] {
+    const start = this.drawing.entities.length;
+    this.commit(label, [...this.drawing.entities, ...entities], { fonts });
+    return entities.map((_, i) => start + i);
+  }
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  undo(): boolean {
+    const s = this.undoStack.pop();
+    if (!s) return false;
+    this.redoStack.push(this.snapshot(s.label));
+    this.restore(s);
+    this.changed();
+    return true;
+  }
+
+  redo(): boolean {
+    const s = this.redoStack.pop();
+    if (!s) return false;
+    this.undoStack.push(this.snapshot(s.label));
+    this.restore(s);
+    this.changed();
+    return true;
+  }
+
+  private changed(): void {
+    this.modified = true;
+    this.rebuild();
+    for (const f of this.onChange) f();
   }
 
   get scale(): number {

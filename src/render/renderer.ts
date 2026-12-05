@@ -110,6 +110,48 @@ export interface RenderOptions {
   background: 'white' | 'black';
   settings: RenderSettings;
   fonts: FontInfo[];
+  /** Entities (by index) drawn in the highlight colour: the selection and the object under the cursor. */
+  highlight?: ReadonlySet<number>;
+}
+
+/**
+ * Colour of selected and hovered objects. DeltaCad lets the user pick it; its
+ * default is not known yet, so this is a stand-in.
+ */
+export const HIGHLIGHT_COLOR = '#ff00ff';
+
+/** CSS font for a DeltaCad font entry at a given em size in pixels. */
+export function cssFont(font: FontInfo | undefined, em: number): string {
+  const f = font ?? { face: 'Arial', bold: false, italic: false };
+  return `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${em}px "${f.face}", Arial, sans-serif`;
+}
+
+/** Windows cell height = ascent + descent; most faces put about 0.87 of an em in a cell. */
+export const EM_PER_CELL = 0.87;
+
+let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
+
+/**
+ * Width of one line of text whose cell height is `cellHeight` (any unit).
+ * Falls back to an estimate when there is no canvas (tests).
+ */
+export function measureTextWidth(text: string, font: FontInfo | undefined, cellHeight: number): number {
+  if (measureCtx === undefined) {
+    try {
+      measureCtx =
+        typeof OffscreenCanvas !== 'undefined'
+          ? new OffscreenCanvas(1, 1).getContext('2d')
+          : typeof document !== 'undefined'
+            ? document.createElement('canvas').getContext('2d')
+            : null;
+    } catch {
+      measureCtx = null;
+    }
+  }
+  const em = 100;
+  if (!measureCtx) return text.length * 0.5 * cellHeight * EM_PER_CELL;
+  measureCtx.font = cssFont(font, em);
+  return (measureCtx.measureText(text).width / em) * cellHeight * EM_PER_CELL;
 }
 
 const measureCache = new Map<string, number>();
@@ -153,7 +195,8 @@ export class Renderer {
 
   drawPrimitive(p: Primitive, opts: RenderOptions): void {
     const { ctx, view } = this;
-    const color = cssColor(p.style.color, opts.background);
+    const color =
+      p.owner !== undefined && opts.highlight?.has(p.owner) ? HIGHLIGHT_COLOR : cssColor(p.style.color, opts.background);
     switch (p.kind) {
       case 'stroke': {
         ctx.strokeStyle = color;
@@ -258,9 +301,8 @@ export class Renderer {
     const lineH = boxH / Math.max(1, p.lines.length);
     if (lineH < 0.75) return;
     const font = opts.fonts[p.fontIndex] ?? opts.fonts[0] ?? { face: 'Arial', bold: false, italic: false };
-    // Windows cell height = ascent + descent; most faces put about 0.87 of an em in a cell.
-    const em = lineH * 0.87;
-    const css = `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${em}px "${font.face}", Arial, sans-serif`;
+    const em = lineH * EM_PER_CELL;
+    const css = cssFont(font, em);
     ctx.font = css;
     const boxW = p.width * k;
     // Scale horizontally so the widest line matches the stored width, as DeltaCad measured it.

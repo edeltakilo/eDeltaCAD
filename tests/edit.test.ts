@@ -1,0 +1,281 @@
+import { readFileSync } from 'fs';
+import { describe, expect, it } from 'vitest';
+import { DrawingDocument } from '../src/document';
+import {
+  applySim,
+  makeArc,
+  makeCircle,
+  makeLine,
+  makePoint,
+  makeText,
+  fontIndexFor,
+  mirrorAcross,
+  objectPoints,
+  rotationAbout,
+  scaleAbout,
+  transformEntity,
+  translation,
+  type NewProps,
+} from '../src/edit/entities';
+import { readDrawing } from '../src/format/reader';
+import { EntityType, type DcEntity } from '../src/format/types';
+import { writeDrawing } from '../src/format/writer';
+import { lineEndpoints } from '../src/render/geometry';
+import { circumcenter, threePointArc } from '../src/tools/draw';
+import * as Draw from '../src/tools/draw';
+import * as Sel from '../src/tools/select';
+import type { ToolHost } from '../src/tools/tool';
+import { evaluateNumber, parseEntry } from '../src/ui/entry';
+
+const load = (name: string) => readDrawing(new Uint8Array(readFileSync(`tests/fixtures/samples/${name}`)));
+const props: NewProps = { color: 1, lineType: 0, lineWeight: 1, layer: 0 };
+const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  expect(a.x).toBeCloseTo(b.x, 6);
+  expect(a.y).toBeCloseTo(b.y, 6);
+};
+
+describe('data entry', () => {
+  it('reads numbers, pairs and expressions', () => {
+    expect(parseEntry('1,2')).toEqual([1, 2]);
+    expect(parseEntry(' -1.5 , .25 ')).toEqual([-1.5, 0.25]);
+    expect(evaluateNumber('2*(3+4)')).toBe(14);
+    expect(evaluateNumber('2^3')).toBe(8);
+    expect(evaluateNumber('2**3')).toBe(8);
+    expect(evaluateNumber('sqr(3)')).toBe(9);
+    expect(evaluateNumber('rtd(arctan(1))')).toBeCloseTo(45, 9);
+    expect(evaluateNumber('sin(dtr(30))')).toBeCloseTo(0.5, 9);
+  });
+
+  it('reads feet, inches and fractions as the help file shows', () => {
+    expect(evaluateNumber(`2' 5"`)).toBe(29);
+    expect(evaluateNumber(`3' 6 1/2`)).toBe(42.5);
+    expect(evaluateNumber(`1'3 1/2"`)).toBe(15.5);
+    expect(evaluateNumber('6 1/2')).toBe(6.5);
+    expect(evaluateNumber('7/16')).toBe(0.4375);
+  });
+
+  it('clamps to plus or minus 100000 and uses ; with a decimal comma', () => {
+    expect(evaluateNumber('1e9')).toBe(100000);
+    expect(parseEntry('1,5;2', true)).toEqual([1.5, 2]);
+  });
+
+  it('rejects junk', () => {
+    expect(() => parseEntry('abc')).toThrow();
+    expect(() => parseEntry('1,')).toThrow();
+    expect(() => parseEntry('(1')).toThrow();
+  });
+});
+
+describe('new entities', () => {
+  it('stores lines like DeltaCad: normalised rect plus direction flags', () => {
+    const d = load('HOUSE.DC');
+    for (const [a, b] of [
+      [{ x: 0, y: 0 }, { x: 2, y: 1 }],
+      [{ x: 2, y: 1 }, { x: 0, y: 0 }],
+      [{ x: 0, y: 1 }, { x: 2, y: 0 }],
+      [{ x: 1, y: 0 }, { x: 1, y: 3 }],
+    ]) {
+      const e = makeLine(d, props, a, b);
+      expect(e.rect.x1).toBeLessThanOrEqual(e.rect.x2);
+      expect(e.rect.y1).toBeGreaterThanOrEqual(e.rect.y2);
+      const ends = lineEndpoints(e);
+      const same = (ends[0].x === a.x && ends[0].y === a.y) || (ends[0].x === b.x && ends[0].y === b.y);
+      expect(same).toBe(true);
+      expect(e.size).toBe(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)));
+    }
+  });
+
+  it('uses palette indices in version 7 files and RGB in version 8', () => {
+    expect(makePoint(load('HOUSE.DC'), props, { x: 0, y: 0 }).color).toEqual({ kind: 'index', value: 1 });
+    expect(makePoint(load('DEFAULT.DC'), props, { x: 0, y: 0 }).color).toEqual({ kind: 'rgb', value: 0x0000ff });
+  });
+
+  it('survives a save and reopen in both file versions', () => {
+    for (const name of ['HOUSE.DC', 'DEFAULT.DC']) {
+      const d = load(name);
+      const font = { face: 'Arial', bold: true, italic: false };
+      const { index, fonts } = fontIndexFor(d.header.fonts, font);
+      d.header.fonts = fonts;
+      const added: DcEntity[] = [
+        makeLine(d, props, { x: 0, y: 0 }, { x: 3, y: 4 }),
+        makeCircle(d, props, { x: 1, y: 1 }, 2),
+        makeArc(d, props, { x: 0, y: 0 }, 1, 0, 90),
+        makeText(d, props, { x: 1, y: 2 }, { text: 'Hello', height: 12, angle: 0, font }, index),
+      ];
+      d.entities = [...d.entities, ...added];
+      const back = readDrawing(writeDrawing(d));
+      const tail = back.entities.slice(-4);
+      expect(tail.map((e) => e.type)).toEqual([EntityType.Line, EntityType.Ellipse, EntityType.Arc, EntityType.Text]);
+      expect(lineEndpoints(tail[0])).toEqual([{ x: 0, y: 0 }, { x: 3, y: 4 }]);
+      const t = tail[3] as Extract<DcEntity, { type: 4 }>;
+      expect(t.text.text).toBe('Hello');
+      expect(t.height).toBeCloseTo(12, 6);
+      expect(back.header.fonts[t.i1].face.text).toBe('Arial');
+      expect(back.header.fonts[t.i1].logfont[4]).toBe(700);
+    }
+  });
+
+  it('lists object points for snapping', () => {
+    const d = load('HOUSE.DC');
+    const arc = makeArc(d, props, { x: 0, y: 0 }, 1, 0, 90);
+    const pts = objectPoints(arc, d);
+    close(pts[0], { x: 1, y: 0 });
+    close(pts[1], { x: 0, y: 1 });
+    close(pts[2], { x: 0, y: 0 });
+  });
+});
+
+describe('geometry helpers', () => {
+  it('finds circle centres and three-point arcs', () => {
+    close(circumcenter({ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 })!, { x: 0, y: 0 });
+    const ccw = threePointArc({ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 })!;
+    expect(ccw.a0).toBeCloseTo(0, 6);
+    expect(ccw.a1).toBeCloseTo(180, 6);
+    const cw = threePointArc({ x: 1, y: 0 }, { x: 0, y: -1 }, { x: -1, y: 0 })!;
+    expect(cw.a0).toBeCloseTo(180, 6);
+    expect(cw.a1).toBeCloseTo(360, 6);
+  });
+
+  it('rotates, scales and mirrors points', () => {
+    close(applySim(rotationAbout({ x: 1, y: 1 }, 90), { x: 2, y: 1 }), { x: 1, y: 2 });
+    close(applySim(scaleAbout({ x: 1, y: 1 }, 2), { x: 2, y: 1 }), { x: 3, y: 1 });
+    close(applySim(mirrorAcross({ x: 0, y: 0 }, { x: 1, y: 1 }), { x: 2, y: 0 }), { x: 0, y: 2 });
+    close(applySim(mirrorAcross({ x: 0, y: 1 }, { x: 5, y: 1 }), { x: 2, y: 3 }), { x: 2, y: -1 });
+  });
+});
+
+describe('transforming entities', () => {
+  const d = load('HOUSE.DC');
+
+  it('moves every entity of every sample without breaking a save', () => {
+    for (const name of ['HOUSE.DC', 'DISK.DC', 'VALVE.DC', 'BIKE.DC', 'GEARS.DC', 'FLOW.DC']) {
+      const s = load(name);
+      const moved = s.entities.map((e) => transformEntity(s, e, translation(1.5, -2)));
+      moved.forEach((e, i) => {
+        const o = s.entities[i];
+        expect(e.type).toBe(o.type);
+        expect(e.rect.x1).toBeCloseTo(o.rect.x1 + 1.5, 3);
+        expect(e.rect.y2).toBeCloseTo(o.rect.y2 - 2, 3);
+      });
+      s.entities = moved;
+      expect(readDrawing(writeDrawing(s)).entities.length).toBe(moved.length);
+    }
+  });
+
+  it('rotates, scales and mirrors every entity of the samples and still saves', () => {
+    for (const name of ['HOUSE.DC', 'DISK.DC', 'VALVE.DC', 'BIKE.DC', 'GEARS.DC', 'FLOW.DC', 'CLOCK.DC', 'COW.DC']) {
+      const s = load(name);
+      for (const m of [rotationAbout({ x: 1, y: 2 }, 33), scaleAbout({ x: 0, y: 0 }, 1.7), mirrorAcross({ x: 0, y: 0 }, { x: 1, y: 2 })]) {
+        const out = s.entities.map((e) => transformEntity(s, e, m));
+        for (const e of out) for (const v of [e.rect.x1, e.rect.y1, e.rect.x2, e.rect.y2, e.size]) expect(Number.isFinite(v)).toBe(true);
+        const back = readDrawing(writeDrawing({ ...s, entities: out }));
+        expect(back.entities.length).toBe(out.length);
+      }
+    }
+  });
+
+  it('turns a box into a four-sided shape when rotated off the axes', () => {
+    const box: DcEntity = { ...makeLine(d, props, { x: 0, y: 0 }, { x: 2, y: 1 }), type: EntityType.Box, flags: 0 };
+    expect(transformEntity(d, box, rotationAbout({ x: 0, y: 0 }, 90)).type).toBe(EntityType.Box);
+    const turned = transformEntity(d, box, rotationAbout({ x: 0, y: 0 }, 30));
+    expect(turned.type).toBe(EntityType.Shape);
+  });
+
+  it('keeps arcs counter-clockwise when mirrored', () => {
+    const arc = makeArc(d, props, { x: 0, y: 0 }, 1, 0, 90) as Extract<DcEntity, { type: 9 }>;
+    const m = transformEntity(d, arc, mirrorAcross({ x: 0, y: 0 }, { x: 0, y: 1 })) as typeof arc;
+    close(m.start, { x: 0, y: 1 });
+    close(m.end, { x: -1, y: 0 });
+    expect(m.angle).toBe(90);
+  });
+
+  it('scales circles and lines about a point', () => {
+    const c = transformEntity(d, makeCircle(d, props, { x: 1, y: 0 }, 1), scaleAbout({ x: 0, y: 0 }, 2));
+    expect(c.rect).toEqual({ x1: 0, y1: 2, x2: 4, y2: -2 });
+  });
+});
+
+/** A tool host without a window, for driving tools in tests. */
+function fakeHost(doc: DrawingDocument): ToolHost & { messages: string[] } {
+  return {
+    doc,
+    win: undefined as never,
+    messages: [],
+    props: () => props,
+    textSettings: () => ({ font: { face: 'Arial', bold: false, italic: false }, height: 12, angle: 0 }),
+    copyMode: () => false,
+    basePoint: null,
+    lastPoint: null,
+    refresh() {},
+    message(t: string) {
+      this.messages.push(t);
+    },
+    startCommand() {},
+    askText: async () => null,
+  };
+}
+
+describe('tools', () => {
+  it('Line makes a line from two points and Enter repeats the last offset', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Draw.LineTool(fakeHost(doc));
+    t.point({ x: 0, y: 0 });
+    t.point({ x: 1, y: 2 });
+    t.point({ x: 5, y: 5 });
+    t.enter();
+    expect(doc.drawing.entities.length).toBe(2);
+    expect(lineEndpoints(doc.drawing.entities[1])).toEqual([{ x: 5, y: 5 }, { x: 6, y: 7 }]);
+    expect(doc.modified).toBe(true);
+  });
+
+  it('Circle takes a typed radius; undo and redo swap the drawing back and forth', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Draw.CircleTool(fakeHost(doc));
+    t.point({ x: 1, y: 1 });
+    expect(t.number(2)).toBe(true);
+    expect(doc.drawing.entities[0].rect).toEqual({ x1: -1, y1: 3, x2: 3, y2: -1 });
+    doc.undo();
+    expect(doc.drawing.entities.length).toBe(0);
+    doc.redo();
+    expect(doc.drawing.entities.length).toBe(1);
+  });
+
+  it('Polygon closes on Enter', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Draw.PolyPointTool(fakeHost(doc), 'polygon');
+    for (const p of [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 1, y: 1 }]) t.point(p);
+    t.enter();
+    const e = doc.drawing.entities[0];
+    expect(e.type).toBe(EntityType.Shape);
+  });
+
+  it('Select picks by box, Move moves the selection, Erase removes it', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const host = fakeHost(doc);
+    const line = new Draw.LineTool(host);
+    line.point({ x: 0, y: 0 });
+    line.point({ x: 1, y: 0 });
+    line.point({ x: 5, y: 5 });
+    line.point({ x: 6, y: 5 });
+    const sel = new Sel.SelectTool(host);
+    sel.point({ x: -1, y: -1 }, { ctrl: false, shift: false });
+    sel.point({ x: 2, y: 1 }, { ctrl: false, shift: false });
+    expect([...doc.selection]).toEqual([0]);
+    const move = new Sel.MoveTool(host);
+    move.point({ x: 0.5 + 1, y: 2 }); // base is the selection centre (0.5, 0)
+    expect(lineEndpoints(doc.drawing.entities[0])).toEqual([{ x: 1, y: 2 }, { x: 2, y: 2 }]);
+    move.enter();
+    expect(lineEndpoints(doc.drawing.entities[0])).toEqual([{ x: 2, y: 4 }, { x: 3, y: 4 }]);
+    Sel.eraseSelection(host);
+    expect(doc.drawing.entities.length).toBe(1);
+  });
+
+  it('hit testing finds the object under the cursor', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('Line', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 10, y: 0 })]);
+    doc.add('Circle', [makeCircle(doc.drawing, props, { x: 5, y: 5 }, 1)]);
+    expect(doc.hits.hit({ x: 3, y: 0.05 }, 0.1)).toBe(0);
+    expect(doc.hits.hit({ x: 6, y: 5 }, 0.1)).toBe(1);
+    expect(doc.hits.hit({ x: 5, y: 5 }, 0.1)).toBe(null);
+  });
+});
