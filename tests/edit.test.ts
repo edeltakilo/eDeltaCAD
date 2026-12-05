@@ -809,3 +809,17 @@ describe('DXF and DXB', () => {
     expect(bez[3].y).toBeCloseTo(samples[samples.length >> 1].y, 6);
   });
 });
+
+describe('DWG', () => {
+  it('imports a DWG file through LibreDWG and the DXF reader', async () => {
+    const { LibreDwg } = await import('@mlightcad/libredwg-web');
+    const lib = await LibreDwg.create(`${process.cwd()}/node_modules/@mlightcad/libredwg-web/wasm`);
+    const dwg = readFileSync('tests/fixtures/dwg/example_2018.dwg');
+    const dxf = lib.dwg_write_dxf(dwg.buffer.slice(dwg.byteOffset, dwg.byteOffset + dwg.byteLength));
+    expect(dxf).not.toBeNull();
+    const { drawing } = importDxf(dxf!, load('DEFAULT.DC'));
+    expect(drawing.entities.length).toBeGreaterThan(50);
+    expect(drawing.header.layers.map((l) => l.name.text)).toContain('Tavolo 3');
+    expect(drawing.entities.some((e) => e.type === EntityType.Text)).toBe(true);
+  });
+});

@@ -209,7 +209,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.OptionsPoint, Cmd.OptionsLine, Cmd.OptionsCircle, Cmd.OptionsShapes,
     Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
     Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
-    Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb,
+    Cmd.FileImportDwg, Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb,
     ...Object.values(EditCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
@@ -430,6 +430,8 @@ export class App implements DrawingWindowHost, ToolHost {
         this.refresh();
         return;
       }
+      case Cmd.FileImportDwg:
+        return this.importFile('dwg');
       case Cmd.FileImportDxf:
         return this.importFile('dxf');
       case Cmd.FileImportDxb:
@@ -1106,10 +1108,10 @@ export class App implements DrawingWindowHost, ToolHost {
   }
 
   /** File > Import: read a DXF or DXB file into a new drawing window. */
-  private async importFile(kind: 'dxf' | 'dxb'): Promise<void> {
+  private async importFile(kind: 'dwg' | 'dxf' | 'dxb'): Promise<void> {
     if (!this.canAddWindow()) return;
     const ext = `.${kind}`;
-    const label = kind === 'dxf' ? 'Drawing Exchange Format' : 'Drawing Exchange Binary';
+    const label = kind === 'dwg' ? 'DWG Drawing File' : kind === 'dxf' ? 'Drawing Exchange Format' : 'Drawing Exchange Binary';
     let files;
     try {
       files = hasFilePickers() ? await pickFilesToOpen(fileType(label, ext), false) : await pickWithInput(`${ext},${ext.toUpperCase()}`);
@@ -1121,11 +1123,17 @@ export class App implements DrawingWindowHost, ToolHost {
     if (f) await this.importBytes(f.bytes, f.name, kind);
   }
 
-  private async importBytes(bytes: Uint8Array, fileName: string, kind: 'dxf' | 'dxb'): Promise<void> {
+  private async importBytes(bytes: Uint8Array, fileName: string, kind: 'dwg' | 'dxf' | 'dxb'): Promise<void> {
     try {
       const template = readDrawing(templateBytes('DEFAULT.DC'));
-      const r = kind === 'dxf' ? importDxf(bytes, template) : importDxb(bytes, template);
-      const name = withDcExtension(fileName.replace(/\.(dxf|dxb)$/i, ''));
+      if (kind === 'dwg') {
+        this.status.setPrompt(`Reading ${fileName}...`);
+        const { dwgToDxf } = await import('./dwg');
+        bytes = await dwgToDxf(bytes);
+        this.status.setPrompt('');
+      }
+      const r = kind === 'dxb' ? importDxb(bytes, template) : importDxf(bytes, template);
+      const name = withDcExtension(fileName.replace(/\.(dwg|dxf|dxb)$/i, ''));
       const win = this.addWindow(new DrawingDocument(r.drawing, name, false));
       if (win) {
         win.doc.modified = true;
@@ -1171,7 +1179,7 @@ export class App implements DrawingWindowHost, ToolHost {
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         // Dropped DXF and DXB files are imported.
-        const kind = /\.(dxf|dxb)$/i.exec(f.name)?.[1].toLowerCase() as 'dxf' | 'dxb' | undefined;
+        const kind = /\.(dwg|dxf|dxb)$/i.exec(f.name)?.[1].toLowerCase() as 'dwg' | 'dxf' | 'dxb' | undefined;
         if (kind) await this.importBytes(bytes, f.name, kind);
         else this.openBytes(bytes, f.name);
       } catch (e) {

@@ -25,9 +25,10 @@ This is an early version. It can:
 - Options: Drawing Scale/Units (scale buttons, 31 unit types, custom units, coordinates rescaled when the units change), Drawing Data (dimension, line, arrow, hatch and thickness values stored in the drawing), and the startup options for the Point, Line, Circle, Shapes, Text, Dimension and Spline tabs (kept in the browser), plus Reset Options.
 - Printing: File > Set Print Region (named regions with their own area, print layers, scale or fit, orientation and a page preview, saved in the drawing), Print (all regions, one region or the active window, black and white), Print Preview with paging, and Printer Setup for the paper size. Regions larger than a sheet print across several sheets.
 - File > Import and Export of DXF (any AutoCAD release in, R12 out, so every CAD program reads it) and DXB. Layers, colours, line types, heavy lines, text, groups (as blocks), splines, ellipses, polylines with arcs and solid fills come across; dimensions, curved text and hatching are exported as the lines, arrows and text DeltaCad draws. Dropping a .DXF or .DXB file on the window imports it.
+- File > Import > DWG reads AutoCAD DWG files (R14 to 2018 and later) with [LibreDWG](https://www.gnu.org/software/libredwg/), compiled to WebAssembly and downloaded only the first time it is used. DWG export is not available yet: the browser build of LibreDWG cannot write DWG, so use DXF to send drawings to AutoCAD.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. DWG import and export is next.
+Commands that are not built yet are shown greyed out in the menus. Macros are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 
