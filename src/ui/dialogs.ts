@@ -153,7 +153,7 @@ export function aboutBox(version: string): Promise<string> {
     h('div', {}, `Version ${version}`),
     h('div', {}, 'An open source clone of DeltaCad, the 2D CAD program by Midnight Software.'),
     h('div', {}, 'Opens, edits, saves and creates DeltaCad .DC drawings.'),
-    h('div', {}, 'Released under the MIT licence.'),
+    h('div', {}, 'Released under the GNU GPL v3 or later.'),
   );
   return showDialog('About DeltaCad', body, [{ label: 'OK', value: 'ok', default: true, cancel: true }], { width: 360 });
 }

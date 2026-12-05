@@ -3,7 +3,9 @@
  * bar, plus command dispatch and keyboard handling.
  */
 import { DrawingDocument } from '../document';
+import { copyPropertiesDialog, editObject } from './editObject';
 import { DcFormatError } from '../format/container';
+import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
 import { writeDrawing } from '../format/writer';
 import {
@@ -19,8 +21,10 @@ import { centerOf, midpointNear, translation, type NewProps } from '../edit/enti
 import { entityPrimitives, buildContext, type Pt } from '../render/geometry';
 import * as Draw from '../tools/draw';
 import * as Sel from '../tools/select';
+import * as Dim from '../tools/dim';
+import * as Mod from '../tools/modify';
 import type { Clipboard } from '../tools/select';
-import type { Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
+import type { CopiedProps, DimensionSettings, Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
 import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
@@ -105,6 +109,19 @@ const TOOLS: Record<number, ToolFactory> = {
   8105: (h) => new Draw.TextTool(h),
   8128: (h) => new Draw.PolyPointTool(h, 'spline'),
   8129: (h) => new Draw.PolyPointTool(h, 'closedSpline'),
+  8112: (h) => new Dim.LinearDimTool(h, 'horizontal'),
+  8113: (h) => new Dim.LinearDimTool(h, 'vertical'),
+  8114: (h) => new Dim.LinearDimTool(h, 'angled'),
+  8115: (h) => new Dim.LinearDimTool(h, 'angledAngled'),
+  8116: (h) => new Dim.LeaderDimTool(h, false),
+  8117: (h) => new Dim.CircleDimTool(h, true),
+  8118: (h) => new Dim.CircleDimTool(h, false),
+  8119: (h) => new Dim.AngleDimTool(h),
+  8120: (h) => new Dim.LinearDimTool(h, 'pointToPoint'),
+  8121: (h) => new Dim.LeaderDimTool(h, true),
+  8122: (h) => new Dim.ArcLengthDimTool(h),
+  8123: (h) => new Dim.MeasureDimTool(h, false),
+  8124: (h) => new Dim.MeasureDimTool(h, true),
   8037: (h) => new Sel.SelectTool(h),
   8049: (h) => new Sel.SelectPolygonTool(h),
   8038: (h) => new Sel.BasePointTool(h),
@@ -113,7 +130,15 @@ const TOOLS: Record<number, ToolFactory> = {
   8041: (h) => new Sel.MirrorTool(h),
   8042: (h) => new Sel.ScaleTool(h),
   8044: (h) => new Sel.EraseSelectedTool(h),
+  8051: (h) => new Mod.EditObjectTool(h),
+  8052: (h) => new Mod.CopyPropertiesTool(h),
+  8053: (h) => new Mod.MovePointTool(h),
   8054: (h) => new Sel.EraseObjectTool(h),
+  8055: (h) => new Mod.SlideTool(h),
+  8056: (h) => new Mod.CornerTool(h, 'corner'),
+  8057: (h) => new Mod.CornerTool(h, 'chamfer'),
+  8058: (h) => new Mod.CornerTool(h, 'radius'),
+  8059: (h) => new Mod.SplitTool(h),
   8060: (h) => new Sel.ZOrderTool(h, true),
   8061: (h) => new Sel.ZOrderTool(h, false),
 };
@@ -143,6 +168,8 @@ export class App implements DrawingWindowHost, ToolHost {
   private cursor: Pt | null = null;
   private snapped = false;
   private hover: number | null = null;
+  /** Shift held: lines lock to 0, 90, 180 and 270 degrees. */
+  private shift = false;
   private clipboard: Clipboard | null = null;
   basePoint: Pt | null = null;
   lastPoint: Pt | null = null;
@@ -457,7 +484,7 @@ export class App implements DrawingWindowHost, ToolHost {
         return;
       case Cmd.HelpLicense:
         await messageBox(
-          'eDeltaCAD is free, open source software released under the MIT licence. ' +
+          'eDeltaCAD is free, open source software released under the GNU GPL v3 or later. ' +
             'You may use, copy, change and share it. See the LICENSE file for the full text.',
           'DeltaCad License',
         );
@@ -673,6 +700,17 @@ export class App implements DrawingWindowHost, ToolHost {
     };
   }
 
+  dimSettings(): DimensionSettings {
+    return {
+      precision: this.toolbar.dimPrecision,
+      arrowsIn: this.toolbar.arrowsIn,
+      font: { face: 'Arial', bold: false, italic: false },
+      height: 10,
+      diameterSuffix: ' DIA',
+      radiusSuffix: ' R',
+    };
+  }
+
   copyMode(): boolean {
     return !!this.toolbar.toggles.get('copy');
   }
@@ -680,6 +718,14 @@ export class App implements DrawingWindowHost, ToolHost {
   message(text: string): void {
     this.message_ = text;
     this.status.setPrompt(text);
+  }
+
+  editObject(index: number): Promise<void> {
+    return editObject(this, index);
+  }
+
+  copyProperties(from: DcEntity): Promise<CopiedProps | null> {
+    return copyPropertiesDialog(this.doc.drawing, from);
   }
 
   askText(title: string, label: string, value: string): Promise<string | null> {
@@ -734,6 +780,13 @@ export class App implements DrawingWindowHost, ToolHost {
       }
     }
     return best ? { p: { ...best }, snapped: true } : { p: raw, snapped: false };
+  }
+
+  /** With Shift held, keep the point level with or plumb to the tool's last point. */
+  private orthoLock(p: Pt): Pt {
+    const a = this.shift ? this.tool?.anchor?.() : null;
+    if (!a) return p;
+    return Math.abs(p.x - a.x) >= Math.abs(p.y - a.y) ? { x: p.x, y: a.y } : { x: a.x, y: p.y };
   }
 
   // ---- Toolbar ----
@@ -949,6 +1002,15 @@ export class App implements DrawingWindowHost, ToolHost {
 
   private attachKeyboard(): void {
     const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' && this.shift !== (e.type === 'keydown')) {
+        // Pressing or releasing Shift re-aims the rubber band straight away.
+        this.shift = e.type === 'keydown';
+        const w = this.active;
+        if (w && this.mouse) {
+          this.updateCursor(w, this.mouse);
+          w.render();
+        }
+      }
       if (document.querySelector('.modal-overlay')) return;
       if (this.menubar.handleKey(e)) {
         e.preventDefault();
@@ -1136,12 +1198,14 @@ export class App implements DrawingWindowHost, ToolHost {
       this.snapped = false;
     } else {
       const s = this.snapPoint(w, raw, false);
-      this.cursor = s.p;
-      this.snapped = s.snapped && this.snap === 'nearest';
+      const locked = this.orthoLock(s.p);
+      this.cursor = locked;
+      this.snapped = s.snapped && this.snap === 'nearest' && locked === s.p;
     }
   }
 
-  mouseMoved(w: DrawingWindow, p: Pt | null): void {
+  mouseMoved(w: DrawingWindow, p: Pt | null, e?: MouseEvent): void {
+    if (e) this.shift = e.shiftKey;
     this.mouse = p;
     const before = this.hover;
     this.updateCursor(w, p);
@@ -1157,11 +1221,12 @@ export class App implements DrawingWindowHost, ToolHost {
     const t = this.tool;
     if (!t || w !== this.active) return;
     const mods: Modifiers = { ctrl: e.ctrlKey, shift: e.shiftKey };
+    this.shift = e.shiftKey;
     const hit = this.pick(w, raw);
     if (hit !== null && t.object) {
       t.object(hit, raw, mods);
     } else if (t.point) {
-      const { p } = this.snapPoint(w, raw, true);
+      const p = this.orthoLock(this.snapPoint(w, raw, true).p);
       this.lastPoint = p;
       t.point(p, mods);
     }

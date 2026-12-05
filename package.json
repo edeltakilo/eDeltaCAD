@@ -4,7 +4,7 @@
   "private": true,
   "description": "An open source clone of the DeltaCAD 2D CAD program. Opens, edits, saves and creates .DC drawings.",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/edeltakilo/eDeltaCAD.git"

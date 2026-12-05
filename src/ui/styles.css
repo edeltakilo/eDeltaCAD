@@ -779,3 +779,77 @@ button {
 .about-title {
   font: bold 18px Arial, sans-serif;
 }
+
+/* ---------- Dialogs laid out from DeltaCad's resources ---------- */
+.dialog.res {
+  max-width: none;
+  min-width: 0;
+}
+.res-dialog {
+  position: relative;
+  font: var(--font);
+}
+.res-dialog > * {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  font: var(--font);
+}
+.res-static {
+  white-space: pre;
+  overflow: hidden;
+  line-height: 13px;
+}
+.res-edit,
+.res-combo,
+.res-list {
+  background: #fff;
+  border: 2px inset var(--face);
+  padding: 0 2px;
+}
+.res-edit:is(textarea) {
+  resize: none;
+}
+.res-btn,
+.res-color {
+  background: var(--face);
+  border: 1px solid;
+  border-color: var(--light) var(--dark) var(--dark) var(--light);
+  box-shadow: inset -1px -1px var(--shadow), inset 1px 1px #dfdfdf;
+  padding: 0;
+}
+.res-btn.default {
+  outline: 1px solid #000;
+}
+.res-btn:active {
+  border-color: var(--dark) var(--light) var(--light) var(--dark);
+  box-shadow: inset 1px 1px var(--shadow);
+}
+.res-color {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+}
+.res-swatch {
+  flex: 1;
+  height: 100%;
+  border: 1px solid #000;
+}
+.res-check {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.res-check input {
+  margin: 0;
+}
+.res-group {
+  border: 1px groove var(--face);
+  padding: 0;
+}
+.res-group legend {
+  padding: 0 2px;
+  margin-left: 6px;
+}

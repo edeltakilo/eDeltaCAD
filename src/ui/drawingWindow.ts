@@ -12,7 +12,7 @@ export interface DrawingWindowHost {
   close(w: DrawingWindow): void;
   minimize(w: DrawingWindow): void;
   toggleMaximize(w: DrawingWindow): void;
-  mouseMoved(w: DrawingWindow, p: Pt | null): void;
+  mouseMoved(w: DrawingWindow, p: Pt | null, e?: MouseEvent): void;
   viewChanged(w: DrawingWindow): void;
   /** Left click on the drawing at world point p. */
   canvasClick(w: DrawingWindow, p: Pt, e: MouseEvent): void;
@@ -231,7 +231,7 @@ export class DrawingWindow {
     };
     c.addEventListener('mousemove', (e) => {
       const s = local(e);
-      this.host.mouseMoved(this, this.view.toWorld(s.x, s.y));
+      this.host.mouseMoved(this, this.view.toWorld(s.x, s.y), e);
     });
     c.addEventListener('mouseleave', () => this.host.mouseMoved(this, null));
     c.addEventListener(

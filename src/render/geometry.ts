@@ -233,6 +233,155 @@ export function dimensionGeometry(g: number[]): DimensionGeometry {
 
 const PT_TO_INCH = 1 / 72;
 
+/** Dimension kinds, as stored in a dimension's first header byte (dcCreateDim's dimtype). */
+export const DimType = {
+  Horizontal: 0,
+  Vertical: 1,
+  Angled: 2,
+  AngledAngled: 3,
+  Arrow: 4,
+  Diameter: 5,
+  Radius: 6,
+  Angle: 7,
+  Coordinate: 8,
+  ArcLength: 9,
+  Length: 10,
+  Area: 11,
+} as const;
+
+/** Dimension flag bits (second header byte). */
+export const DIM_NO_EXT_A = 8;
+export const DIM_NO_EXT_B = 16;
+export const DIM_ARROWS_OUT = 4;
+
+/** Turn DeltaCad's stacked-fraction codes into plain text: 2'-6 \\FR(1/4)\\FR(") becomes 2'-6 1/4". */
+export function dimDisplayText(s: string): string {
+  return s.replace(/\\\\FR\(([^)]*)\)/g, '$1');
+}
+
+function dimensionPrimitives(e: Extract<DcEntity, { type: 0x05 }>, ctx: BuildContext, t: Transform, style: Style, out: Primitive[]): void {
+  const P = (p: Pt) => apply(t, p);
+  const g = e.geom;
+  const kind = e.lineType;
+  const flags = e.lineWeight;
+  const line: Style = { ...style, lineType: LineType.Solid, lineWeight: 0 };
+  const seg = (a: Pt, b: Pt) => {
+    if (Math.hypot(b.x - a.x, b.y - a.y) > 1e-9) out.push({ kind: 'stroke', pts: [P(a), P(b)], closed: false, style: line });
+  };
+  const arrow = (tip: Pt, from: Pt) => {
+    if (Math.hypot(tip.x - from.x, tip.y - from.y) > 1e-9) out.push({ kind: 'arrow', tip: P(tip), from: P(from), style: line });
+  };
+  const A = { x: g[0], y: g[1] };
+  const B = { x: g[2], y: g[3] };
+  const T = { x: g[4], y: g[5] };
+  const hPts = g[6] || 10;
+  const h = hPts * PT_TO_INCH * ctx.scale;
+  /** A line with a gap where the text sits on it, as DeltaCad leaves room for the number. */
+  const gapped = (a: Pt, b: Pt) => {
+    const L = Math.hypot(b.x - a.x, b.y - a.y);
+    if (L < 1e-9) return;
+    const u = { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+    const along = (T.x - a.x) * u.x + (T.y - a.y) * u.y;
+    const off = Math.abs((T.x - a.x) * -u.y + (T.y - a.y) * u.x);
+    const half = (e.d1 > 0 ? e.d1 : h * 2) / 2 + h * 0.25;
+    if (off > h * 0.6 || along + half < 0 || along - half > L) return seg(a, b);
+    const at = (t: number) => ({ x: a.x + u.x * t, y: a.y + u.y * t });
+    if (along - half > 0) seg(a, at(along - half));
+    if (along + half < L) seg(at(along + half), b);
+  };
+  let textAngle = 0;
+  let align = 0;
+  const out_ = !!(flags & DIM_ARROWS_OUT);
+  // Short tails drawn outside the ends when the arrows point out.
+  const tail = 2 * h;
+  switch (kind) {
+    case DimType.Arrow:
+    case DimType.Coordinate:
+    case DimType.Length:
+    case DimType.Area: {
+      // Leader: arrow head at A, then to B, then to the text.
+      seg(A, B);
+      arrow(A, B);
+      align = T.x >= B.x ? -1 : 1;
+      break;
+    }
+    case DimType.Angle:
+    case DimType.ArcLength: {
+      const r = Math.hypot(T.x - A.x, T.y - A.y);
+      const a0 = g[7] * DEG;
+      let a1 = g[8] * DEG;
+      while (a1 <= a0) a1 += 2 * Math.PI;
+      if (r > 1e-9) {
+        const s = { x: A.x + r * Math.cos(a0), y: A.y + r * Math.sin(a0) };
+        const f = { x: A.x + r * Math.cos(a1), y: A.y + r * Math.sin(a1) };
+        const pts = arcPoints(A, s, f, r, r);
+        out.push({ kind: 'stroke', pts: pts.map(P), closed: false, style: line });
+        if (pts.length > 1) {
+          arrow(pts[0], pts[1]);
+          arrow(pts[pts.length - 1], pts[pts.length - 2]);
+        }
+      }
+      textAngle = 0;
+      break;
+    }
+    case DimType.Diameter:
+    case DimType.Radius: {
+      // The line runs from A through B and on to the text when the text is outside.
+      const dx = B.x - A.x;
+      const dy = B.y - A.y;
+      const L = Math.hypot(dx, dy);
+      const u = L > 1e-12 ? { x: dx / L, y: dy / L } : { x: 1, y: 0 };
+      const tt = (T.x - A.x) * u.x + (T.y - A.y) * u.y;
+      const lo = Math.min(0, tt);
+      const hi = Math.max(L, tt);
+      gapped({ x: A.x + u.x * lo, y: A.y + u.y * lo }, { x: A.x + u.x * hi, y: A.y + u.y * hi });
+      if (kind === DimType.Diameter) arrow(A, B);
+      arrow(B, A);
+      textAngle = 0;
+      break;
+    }
+    default: {
+      const d = dimensionGeometry(g);
+      if (!(flags & DIM_NO_EXT_A)) seg(d.extA[0], d.extA[1]);
+      if (!(flags & DIM_NO_EXT_B)) seg(d.extB[0], d.extB[1]);
+      const L = Math.hypot(d.dimB.x - d.dimA.x, d.dimB.y - d.dimA.y);
+      if (L > 1e-9) {
+        const u = { x: (d.dimB.x - d.dimA.x) / L, y: (d.dimB.y - d.dimA.y) / L };
+        if (out_) {
+          seg({ x: d.dimA.x - u.x * tail, y: d.dimA.y - u.y * tail }, d.dimA);
+          seg(d.dimB, { x: d.dimB.x + u.x * tail, y: d.dimB.y + u.y * tail });
+          arrow(d.dimA, { x: d.dimA.x - u.x, y: d.dimA.y - u.y });
+          arrow(d.dimB, { x: d.dimB.x + u.x, y: d.dimB.y + u.y });
+        } else {
+          gapped(d.dimA, d.dimB);
+          arrow(d.dimA, d.dimB);
+          arrow(d.dimB, d.dimA);
+        }
+        // Text outside the ends: carry the dimension line out to it.
+        const tt = (T.x - d.dimA.x) * u.x + (T.y - d.dimA.y) * u.y;
+        if (tt < 0 && !out_) seg({ x: d.dimA.x + u.x * tt, y: d.dimA.y + u.y * tt }, d.dimA);
+        if (tt > L && !out_) seg(d.dimB, { x: d.dimA.x + u.x * tt, y: d.dimA.y + u.y * tt });
+      }
+      textAngle = d.angle;
+    }
+  }
+  let a = textAngle + Math.atan2(t.b, t.a);
+  // Keep dimension text readable (never upside down).
+  if (a > Math.PI / 2 + 1e-6) a -= Math.PI;
+  if (a < -Math.PI / 2 - 1e-6) a += Math.PI;
+  out.push({
+    kind: 'text',
+    lines: dimDisplayText(e.text.text).split(/\r?\n/),
+    center: P(T),
+    width: 0,
+    height: h * scaleOf(t),
+    angle: a,
+    style,
+    fontIndex: e.i1,
+    align,
+  });
+}
+
 export interface BuildContext {
   drawing: DcDrawing;
   groups: Map<number, DcGroup>;
@@ -363,40 +512,9 @@ export function entityPrimitives(
       });
       break;
     }
-    case EntityType.Dimension: {
-      const d = dimensionGeometry(e.geom);
-      const line = { ...style, lineType: LineType.Solid };
-      const ext = (seg: [Pt, Pt]) => {
-        const dx = seg[1].x - seg[0].x;
-        const dy = seg[1].y - seg[0].y;
-        if (Math.hypot(dx, dy) > 1e-9) out.push({ kind: 'stroke', pts: seg.map(P), closed: false, style: line });
-      };
-      ext(d.extA);
-      ext(d.extB);
-      out.push({ kind: 'stroke', pts: [P(d.dimA), P(d.dimB)], closed: false, style: line });
-      if (Math.hypot(d.dimB.x - d.dimA.x, d.dimB.y - d.dimA.y) > 1e-9) {
-        out.push({ kind: 'arrow', tip: P(d.dimA), from: P(d.dimB), style: line });
-        out.push({ kind: 'arrow', tip: P(d.dimB), from: P(d.dimA), style: line });
-      }
-      const hPts = e.geom[6] || 10;
-      const h = hPts * PT_TO_INCH * ctx.scale * scaleOf(t);
-      let a = d.angle + Math.atan2(t.b, t.a);
-      // Keep dimension text readable (never upside down).
-      if (a > Math.PI / 2 + 1e-6) a -= Math.PI;
-      if (a < -Math.PI / 2 - 1e-6) a += Math.PI;
-      out.push({
-        kind: 'text',
-        lines: [e.text.text],
-        center: P(d.text),
-        width: 0,
-        height: h,
-        angle: a,
-        style,
-        fontIndex: 0,
-        align: 0,
-      });
+    case EntityType.Dimension:
+      dimensionPrimitives(e, ctx, t, style, out);
       break;
-    }
     case EntityType.Insert: {
       const g = ctx.groups.get(e.group);
       if (!g || depth > 8) break;

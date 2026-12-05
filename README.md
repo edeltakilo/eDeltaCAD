@@ -14,11 +14,13 @@ This is an early version. It can:
 - Zoom and pan the way DeltaCad does: View All, Zoom In/Out, View Box, Center on Point, Previous, Set View Scale, bookmarks, mouse wheel and middle-click, scroll bars, Ctrl/Shift+arrow keys.
 - Show up to nine drawings in windows that maximize, tile and cascade.
 - Draw: points; lines (two point, continued, horizontal, vertical, angled, perpendicular, parallel); circles (center-radius, box, three point, two point, parallel); arcs (center, three point, two point); ellipses; rectangles, parallelograms, triangles, multi-sided shapes and polygons; splines; single line text. Each command follows DeltaCad's input loop: click, type X,Y or a number on the Data Entry Line (feet and inches, fractions and expressions work), Enter or right click for the default, F2 for offsets, Esc to back out.
+- Dimension: horizontal, vertical, angled, angled with angled extension lines, text pointer arrow, diameter, radius, angle, point-to-point, X,Y coordinate, arc length, length and area, using the Dimension tab's precision (decimal, fractions or feet and inches) and arrow direction. They are stored exactly as DeltaCad stores them, so the original program opens them.
 - Snap to the nearest object point, to the grid or not at all, with the one-shot center and midpoint snaps.
 - Select by clicking, by box or by polygon (Ctrl+click toggles), then move or copy, rotate (including `angle,count` copies), scale, mirror, erase, nudge with the arrow keys, cut, copy and paste. Erase single objects and change the z-order from the Edit tab.
+- Edit tab: Edit Object (DeltaCad's Edit Line, Point, Circle, Text, Dim and Shape dialogs, laid out from the program's own dialog resources), Copy Properties, Move an Object Point, Slide an Endpoint (to a point, an intersecting line or a typed length), Create Corner, Chamfer and Radius, and Split. Shapes are turned into lines first, as DeltaCad does.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. Dimensions, the object Edit dialog and the Options dialogs are next.
+Commands that are not built yet are shown greyed out in the menus. Groups and symbols, multi-line and curved text, the Layer, Grid and Options dialogs, printing and DXF/DWG are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 
@@ -54,4 +56,4 @@ In a web browser a few of DeltaCad's shortcuts (Ctrl+N, Ctrl+W, Ctrl+F4) are tak
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). DeltaCad is a trademark of Midnight Software; this project is not affiliated with them.
+GNU General Public License v3 or later, see [LICENSE](LICENSE). DeltaCad is a trademark of Midnight Software; this project is not affiliated with them.

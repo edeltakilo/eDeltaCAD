@@ -14,6 +14,27 @@ export interface Modifiers {
   shift: boolean;
 }
 
+export interface DimensionSettings {
+  /** Index into the Precision drop-down. */
+  precision: number;
+  arrowsIn: boolean;
+  font: FontInfo;
+  /** Text height in points. */
+  height: number;
+  /** Text after a diameter (" DIA") and a radius (" R"). */
+  diameterSuffix: string;
+  radiusSuffix: string;
+}
+
+/** What Copy Properties copies: each field is set only when its box was checked. */
+export interface CopiedProps {
+  lineType?: number;
+  lineWeight?: number;
+  layer?: number;
+  /** Palette index. */
+  color?: number;
+}
+
 export interface TextSettings {
   font: FontInfo;
   /** Points. */
@@ -28,6 +49,8 @@ export interface ToolHost {
   /** Colour, line type, weight and layer for new objects from the tool's toolbar tab. */
   props(tab: string): NewProps;
   textSettings(): TextSettings;
+  /** The Dimension tab's precision, arrow direction and font. */
+  dimSettings(): DimensionSettings;
   /** The Select tab's Copy toggle. */
   copyMode(): boolean;
   /** Base point for Move, Rotate and Scale (Set Base Point), or null for the selection centre. */
@@ -40,6 +63,10 @@ export interface ToolHost {
   message(text: string): void;
   /** Leave this command and start another. */
   startCommand(id: number): void;
+  /** Open the Edit Object dialog for an object. */
+  editObject(index: number): Promise<void>;
+  /** The Copy Properties dialog for the object picked first; null if cancelled. */
+  copyProperties(from: DcEntity): Promise<CopiedProps | null>;
   /** Ask a yes/no style question in a dialog. */
   askText(title: string, label: string, value: string): Promise<string | null>;
 }
