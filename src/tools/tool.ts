@@ -14,6 +14,18 @@ export interface Modifiers {
   shift: boolean;
 }
 
+export interface DimensionSettings {
+  /** Index into the Precision drop-down. */
+  precision: number;
+  arrowsIn: boolean;
+  font: FontInfo;
+  /** Text height in points. */
+  height: number;
+  /** Text after a diameter (" DIA") and a radius (" R"). */
+  diameterSuffix: string;
+  radiusSuffix: string;
+}
+
 export interface TextSettings {
   font: FontInfo;
   /** Points. */
@@ -28,6 +40,8 @@ export interface ToolHost {
   /** Colour, line type, weight and layer for new objects from the tool's toolbar tab. */
   props(tab: string): NewProps;
   textSettings(): TextSettings;
+  /** The Dimension tab's precision, arrow direction and font. */
+  dimSettings(): DimensionSettings;
   /** The Select tab's Copy toggle. */
   copyMode(): boolean;
   /** Base point for Move, Rotate and Scale (Set Base Point), or null for the selection centre. */

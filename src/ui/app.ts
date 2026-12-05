@@ -19,8 +19,9 @@ import { centerOf, midpointNear, translation, type NewProps } from '../edit/enti
 import { entityPrimitives, buildContext, type Pt } from '../render/geometry';
 import * as Draw from '../tools/draw';
 import * as Sel from '../tools/select';
+import * as Dim from '../tools/dim';
 import type { Clipboard } from '../tools/select';
-import type { Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
+import type { DimensionSettings, Modifiers, TextSettings, Tool, ToolFactory, ToolHost } from '../tools/tool';
 import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
@@ -105,6 +106,19 @@ const TOOLS: Record<number, ToolFactory> = {
   8105: (h) => new Draw.TextTool(h),
   8128: (h) => new Draw.PolyPointTool(h, 'spline'),
   8129: (h) => new Draw.PolyPointTool(h, 'closedSpline'),
+  8112: (h) => new Dim.LinearDimTool(h, 'horizontal'),
+  8113: (h) => new Dim.LinearDimTool(h, 'vertical'),
+  8114: (h) => new Dim.LinearDimTool(h, 'angled'),
+  8115: (h) => new Dim.LinearDimTool(h, 'angledAngled'),
+  8116: (h) => new Dim.LeaderDimTool(h, false),
+  8117: (h) => new Dim.CircleDimTool(h, true),
+  8118: (h) => new Dim.CircleDimTool(h, false),
+  8119: (h) => new Dim.AngleDimTool(h),
+  8120: (h) => new Dim.LinearDimTool(h, 'pointToPoint'),
+  8121: (h) => new Dim.LeaderDimTool(h, true),
+  8122: (h) => new Dim.ArcLengthDimTool(h),
+  8123: (h) => new Dim.MeasureDimTool(h, false),
+  8124: (h) => new Dim.MeasureDimTool(h, true),
   8037: (h) => new Sel.SelectTool(h),
   8049: (h) => new Sel.SelectPolygonTool(h),
   8038: (h) => new Sel.BasePointTool(h),
@@ -672,6 +686,17 @@ export class App implements DrawingWindowHost, ToolHost {
       font: { face: t.font, bold: t.style.includes('Bold'), italic: t.style.includes('Italic') },
       height: parseFloat(t.height) || 12,
       angle: 0,
+    };
+  }
+
+  dimSettings(): DimensionSettings {
+    return {
+      precision: this.toolbar.dimPrecision,
+      arrowsIn: this.toolbar.arrowsIn,
+      font: { face: 'Arial', bold: false, italic: false },
+      height: 10,
+      diameterSuffix: ' DIA',
+      radiusSuffix: ' R',
     };
   }
 

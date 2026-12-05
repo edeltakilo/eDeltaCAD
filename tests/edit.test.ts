@@ -24,6 +24,9 @@ import { lineEndpoints } from '../src/render/geometry';
 import { circumcenter, threePointArc } from '../src/tools/draw';
 import * as Draw from '../src/tools/draw';
 import * as Sel from '../src/tools/select';
+import * as Dim from '../src/tools/dim';
+import { formatAngle, formatLength } from '../src/edit/dims';
+import { buildContext, entityPrimitives } from '../src/render/geometry';
 import type { ToolHost } from '../src/tools/tool';
 import { evaluateNumber, parseEntry } from '../src/ui/entry';
 
@@ -203,6 +206,14 @@ function fakeHost(doc: DrawingDocument): ToolHost & { messages: string[] } {
     messages: [],
     props: () => props,
     textSettings: () => ({ font: { face: 'Arial', bold: false, italic: false }, height: 12, angle: 0 }),
+    dimSettings: () => ({
+      precision: 2,
+      arrowsIn: true,
+      font: { face: 'Arial', bold: false, italic: false },
+      height: 10,
+      diameterSuffix: ' DIA',
+      radiusSuffix: ' R',
+    }),
     copyMode: () => false,
     basePoint: null,
     lastPoint: null,
@@ -292,5 +303,122 @@ describe('tools', () => {
     expect(doc.hits.hit({ x: 3, y: 0.05 }, 0.1)).toBe(0);
     expect(doc.hits.hit({ x: 6, y: 5 }, 0.1)).toBe(1);
     expect(doc.hits.hit({ x: 5, y: 5 }, 0.1)).toBe(null);
+  });
+});
+
+describe('dimensions', () => {
+  it('writes lengths the way DeltaCad does for each precision', () => {
+    expect(formatLength(2.4, 2).text).toBe('2.40');
+    expect(formatLength(13.2, 1).text).toBe('13.2');
+    expect(formatLength(3.5, 5).text).toBe('3 \\\\FR(1/2)');
+    expect(formatLength(117, 11).text).toBe(`9'-9"`);
+    expect(formatLength(11, 11).text).toBe('11"');
+    expect(formatLength(72, 11).text).toBe(`6'-0"`);
+    expect(formatLength(30.25, 13)).toEqual({ text: `2'-6 \\\\FR(1/4)\\\\FR(")`, fractional: true });
+    expect(formatLength(30.5, 16).text).toBe(`2'-6 \\\\FR(1/2)\\\\FR(")`);
+    expect(formatAngle(59.4, 11)).toBe('59°');
+  });
+
+  it('Horizontal dimension stores its kind, angles and text, and survives save and reopen', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Dim.LinearDimTool(fakeHost(doc), 'horizontal');
+    t.point({ x: 0, y: 0 });
+    t.point({ x: 2, y: 1 });
+    t.point({ x: 1, y: 3 });
+    const e = doc.drawing.entities[0];
+    expect(e.type).toBe(EntityType.Dimension);
+    if (e.type !== EntityType.Dimension) return;
+    expect(e.lineType).toBe(0);
+    expect(e.text.text).toBe('2.00');
+    expect(e.geom).toEqual([0, 0, 2, 1, 1, 3, 10, 0, 90]);
+    for (const v of [700, 800]) {
+      const again = readDrawing(writeDrawing({ ...doc.drawing, version: v }));
+      const r = again.entities[0];
+      expect(r.type).toBe(EntityType.Dimension);
+      if (r.type !== EntityType.Dimension) continue;
+      expect(r.lineType).toBe(0);
+      expect(r.text.text).toBe('2.00');
+      expect(r.geom.map((x) => +x.toFixed(4))).toEqual([0, 0, 2, 1, 1, 3, 10, 0, 90]);
+    }
+  });
+
+  it('Vertical and angled dimensions measure along their own direction', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const h = fakeHost(doc);
+    const v = new Dim.LinearDimTool(h, 'vertical');
+    v.point({ x: 0, y: 0 });
+    v.point({ x: 2, y: 1.5 });
+    v.point({ x: -1, y: 1 });
+    const a = new Dim.LinearDimTool(h, 'angled');
+    a.point({ x: 0, y: 0 });
+    a.point({ x: 3, y: 4 });
+    expect(a.picksObjects()).toBe(true);
+    expect(a.number(Math.atan2(4, 3) * (180 / Math.PI))).toBe(true);
+    a.point({ x: 0, y: 2 });
+    const p = new Dim.LinearDimTool(h, 'pointToPoint');
+    p.point({ x: 0, y: 0 });
+    p.point({ x: 1, y: 1 });
+    p.point({ x: 0, y: 1 });
+    const texts = doc.drawing.entities.map((e) => (e.type === EntityType.Dimension ? [e.lineType, e.text.text] : null));
+    expect(texts).toEqual([
+      [1, '1.50'],
+      [2, '5.00'],
+      [2, '1.41'],
+    ]);
+  });
+
+  it('Diameter, radius, angle, arc length and area dimensions', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [
+      makeCircle(doc.drawing, props, { x: 0, y: 0 }, 1),
+      makeLine(doc.drawing, props, { x: 10, y: 0 }, { x: 20, y: 0 }),
+      makeLine(doc.drawing, props, { x: 10, y: 0 }, { x: 15, y: 5 }),
+      makeArc(doc.drawing, props, { x: 0, y: 10 }, 2, 0, 90),
+    ]);
+    const h = fakeHost(doc);
+    const dia = new Dim.CircleDimTool(h, true);
+    dia.object(0);
+    dia.point({ x: 3, y: 0 });
+    const rad = new Dim.CircleDimTool(h, false);
+    rad.object(0);
+    rad.point({ x: 0, y: 3 });
+    const ang = new Dim.AngleDimTool(h);
+    ang.object(1, { x: 19, y: 0 });
+    ang.object(2, { x: 14, y: 4 });
+    ang.point({ x: 14, y: 2 });
+    const arc = new Dim.ArcLengthDimTool(h);
+    arc.object(3);
+    arc.point({ x: 3, y: 13 });
+    const area = new Dim.MeasureDimTool(h, true);
+    area.object(0, { x: 1, y: 0 });
+    area.point({ x: 2, y: 2 });
+    area.point({ x: 3, y: 2 });
+    const dims = doc.drawing.entities.slice(4);
+    expect(dims.map((e) => (e.type === EntityType.Dimension ? [e.lineType, e.text.text] : null))).toEqual([
+      [5, '2.00 DIA'],
+      [6, '1.00 R'],
+      [7, '45.00°'],
+      [9, '3.14'],
+      [11, '3.14'],
+    ]);
+    // Every kind draws without trouble and puts its text where it was placed.
+    const bc = buildContext(doc.drawing);
+    for (const e of dims) {
+      const prims = entityPrimitives(e, bc);
+      expect(prims.some((p) => p.kind === 'text')).toBe(true);
+      expect(prims.some((p) => p.kind === 'stroke')).toBe(true);
+    }
+  });
+
+  it('Text pointer arrow asks for its text after the three points', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Dim.LeaderDimTool(fakeHost(doc), false);
+    t.point({ x: 0, y: 0 });
+    t.point({ x: 1, y: 1 });
+    t.point({ x: 2, y: 1 });
+    expect(t.takesText()).toBe(true);
+    t.text('Weld here');
+    const e = doc.drawing.entities[0];
+    expect(e.type === EntityType.Dimension && [e.lineType, e.text.text]).toEqual([4, 'Weld here']);
   });
 });

@@ -62,7 +62,7 @@ export function sizeOf(r: DcRect): number {
   return Math.max(Math.abs(r.x2 - r.x1), Math.abs(r.y1 - r.y2));
 }
 
-function base(d: DcDrawing, p: NewProps, rect: DcRect): DcEntityBase {
+export function base(d: DcDrawing, p: NewProps, rect: DcRect): DcEntityBase {
   return {
     lineType: p.lineType,
     lineWeight: p.lineWeight,
