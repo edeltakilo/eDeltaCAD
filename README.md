@@ -20,9 +20,11 @@ This is an early version. It can:
 - Edit tab: Edit Object (DeltaCad's Edit Line, Point, Circle, Text, Curved Text, Spline Text, Dim and Shape dialogs, laid out from the program's own dialog resources), Copy Properties, Move an Object Point, Slide an Endpoint (to a point, an intersecting line or a typed length), Create Corner, Chamfer and Radius, and Split. Shapes are turned into lines first, as DeltaCad does.
 - Group selected objects into a named group, edit a group's insertion point, scale and angle (DeltaCad's Edit Group dialog), and ungroup it.
 - File > Symbols: browse DeltaCad's own symbol libraries (`.SYM`) by file, section and name with a preview, then place the symbol like a paste.
+- Layers: View > Set Layer (new, delete, rename, make current, on/off, all on, all off except one), View > View Layer, and Change Layer of selected objects. Objects on layers that are off are hidden and cannot be picked or snapped to; the on/off bits are saved in the file as DeltaCad saves them.
+- Grid: View > Grid and Options > Grid (spacing, base, X/Y or isometric, visible points or lines, size, colour, display every n points) with Snap to Grid following it. Options > Background Color switches between white and black.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. The Layer, Grid and Options dialogs, printing and DXF/DWG are next.
+Commands that are not built yet are shown greyed out in the menus. The rest of the Options dialogs, printing and DXF/DWG are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 

@@ -1,6 +1,7 @@
 /**
  * An MDI child window showing one drawing, with classic scroll bars.
  */
+import { drawGrid, startupGrid, type GridSettings } from './grid';
 import type { DrawingDocument } from '../document';
 import type { Bounds, Primitive, Pt } from '../render/geometry';
 import { Renderer } from '../render/renderer';
@@ -44,6 +45,8 @@ export class DrawingWindow {
   private frame = 0;
   private fitted = false;
   background: 'white' | 'black' = 'white';
+  /** This window's grid (View > Grid). */
+  grid: GridSettings = startupGrid();
   /** Restored geometry while maximized or minimized. */
   restoreRect = { left: 0, top: 0, width: 0, height: 0 };
   minimized = false;
@@ -135,6 +138,7 @@ export class DrawingWindow {
     const dpr = window.devicePixelRatio || 1;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.renderer.clear(this.background === 'black' ? '#000' : '#fff');
+    drawGrid(this.ctx, this.view, this.grid, this.doc.scale);
     this.renderer.draw(this.doc.prims, {
       background: this.background,
       settings: this.doc.settings,

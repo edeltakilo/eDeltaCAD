@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { describe, expect, it } from 'vitest';
-import { DrawingDocument } from '../src/document';
+import { DrawingDocument, layerIsOn, setLayerOn } from '../src/document';
+import { DEFAULT_GRID, snapToGrid } from '../src/ui/grid';
 import {
   applySim,
   makeArc,
@@ -630,5 +631,44 @@ describe('text', () => {
     expect(Math.hypot(q.points[0].x - e.points[0].x, q.points[0].y - e.points[0].y)).toBeCloseTo(0.25, 6);
     const again = readDrawing(writeDrawing(doc.drawing));
     expect(again.entities.filter((x) => x.type === EntityType.SpText).length).toBe(2);
+  });
+});
+
+describe('layers and grid', () => {
+  it('keeps one on/off bit per layer, as DeltaCad does', () => {
+    const d = load('HOUSE.DC');
+    expect(d.header.ints8[0] & 3).toBe(3);
+    let on = setLayerOn(d.header.ints8, 1, false);
+    expect(layerIsOn(on, 0)).toBe(true);
+    expect(layerIsOn(on, 1)).toBe(false);
+    on = setLayerOn(on, 200, true);
+    expect(on[6]).toBe(1 << 8);
+  });
+
+  it('hides objects on layers that are off, and undoes layer changes', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const s = doc.layerState;
+    doc.commitLayers('New layer', { layers: [...s.layers, { flags: 1, name: { text: 'two', raw: 'two' } }], layersOn: setLayerOn(s.layersOn, 1, true), currentLayer: 1 });
+    doc.add('t', [makeLine(doc.drawing, { ...props, layer: 1 }, { x: 0, y: 0 }, { x: 1, y: 1 })]);
+    expect(doc.prims.length).toBeGreaterThan(0);
+    doc.commitLayers('Off', { ...doc.layerState, layersOn: setLayerOn(doc.layerState.layersOn, 1, false) });
+    expect(doc.prims.length).toBe(0);
+    expect(doc.snapPoints.length).toBe(0);
+    doc.undo();
+    expect(doc.prims.length).toBeGreaterThan(0);
+    doc.undo();
+    doc.undo();
+    expect(doc.drawing.header.layers.length).toBe(1);
+    expect(doc.drawing.header.currentLayer).toBe(0);
+  });
+
+  it('snaps to X/Y and isometric grids', () => {
+    const g = { ...DEFAULT_GRID, bx: 0.1 };
+    expect(snapToGrid({ x: 0.42, y: 0.13 }, g, 1)).toEqual({ x: 0.35, y: 0.25 });
+    expect(snapToGrid({ x: 1, y: 1 }, g, 4)).toEqual({ x: 1.1, y: 1 });
+    const iso = { ...DEFAULT_GRID, isometric: true };
+    const p = snapToGrid({ x: 0.13, y: 0.24 }, iso, 1);
+    expect(p.x).toBeCloseTo(0.125, 9);
+    expect(p.y).toBeCloseTo(0.25, 9);
   });
 });

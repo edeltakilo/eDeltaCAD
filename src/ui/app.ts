@@ -6,6 +6,9 @@ import { DrawingDocument } from '../document';
 import { copyPropertiesDialog, editObject } from './editObject';
 import { resetText, textInsertionDialog, textMoreDialog } from './textOptions';
 import { chooseSymbol } from './symbolsDialog';
+import { changeLayerDialog, layerDialog, viewLayerDialog } from './layers';
+import { gridDialog, saveStartupGrid, snapToGrid, startupGrid } from './grid';
+import { backgroundDialog, loadBackground, saveBackground } from './options';
 import { DcFormatError } from '../format/container';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
@@ -156,8 +159,6 @@ const DRAWING_TABS = new Set(['Point', 'Line', 'Circle', 'Shapes', 'Text', 'Dime
 /** How close (in screen pixels) the cursor must be to pick an object or snap to a point. */
 export const PICK_PIXELS = 6;
 export const SNAP_PIXELS = 10;
-/** Grid spacing in paper inches (DeltaCad's default grid is 0.25). */
-export const GRID_SPACING = 0.25;
 
 export class App implements DrawingWindowHost, ToolHost {
   readonly el: HTMLElement;
@@ -185,6 +186,8 @@ export class App implements DrawingWindowHost, ToolHost {
   private snapCenter = false;
   private snapMid = false;
   private mouse: Pt | null = null;
+  /** Options > Background Color, for every window. */
+  private background: 'white' | 'black' = loadBackground();
   private toolbarVisible = true;
   private statusVisible = true;
 
@@ -195,6 +198,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.SnapNearest, Cmd.SnapGrid, Cmd.SnapOff, Cmd.ViewToolbar, Cmd.ViewStatusbar,
     Cmd.WindowTile, Cmd.WindowTileHoriz, Cmd.WindowTileVert, Cmd.WindowCascade, Cmd.WindowArrangeIcons,
     Cmd.WindowCloseAll, Cmd.WindowNew, Cmd.HelpAbout, Cmd.HelpLicense,
+    Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.OptionsGrid, Cmd.OptionsBackground, Cmd.SelectChangeLayer,
     ...Object.values(EditCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
@@ -254,7 +258,7 @@ export class App implements DrawingWindowHost, ToolHost {
     if (!this.implemented.has(id)) return false;
     const needsDrawing: number[] = [
       Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
-      Cmd.ViewPrevious, Cmd.WindowNew,
+      Cmd.ViewPrevious, Cmd.WindowNew, Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.SelectChangeLayer,
     ];
     const doc = this.mdi.active?.doc;
     switch (id) {
@@ -376,6 +380,49 @@ export class App implements DrawingWindowHost, ToolHost {
         this.clipboard = { entities: sym.entities, base: sym.base, source: sym, fonts: sym.fonts };
         this.toolbar.showCommand(EditCmd.Paste);
         this.setTool(new Sel.PasteTool(this, this.clipboard));
+        return;
+      }
+      case Cmd.ViewSetLayer:
+        if (w) {
+          await layerDialog(w.doc);
+          this.syncLayers();
+        }
+        return;
+      case Cmd.ViewLayer: {
+        if (!w) return;
+        const layer = await viewLayerDialog(w.doc);
+        if (layer === null) return;
+        w.doc.viewLayer = layer;
+        w.doc.rebuild();
+        w.render();
+        this.status.setPrompt(`Viewing layer ${w.doc.layerNames[layer]}. Press ESC to end.`);
+        return;
+      }
+      case Cmd.SelectChangeLayer:
+        if (w) await changeLayerDialog(w.doc);
+        this.refresh();
+        return;
+      case Cmd.ViewGrid:
+      case Cmd.OptionsGrid: {
+        const startup = id === Cmd.OptionsGrid;
+        const scale = w?.doc.scale ?? 1;
+        const r = await gridDialog(startup || !w ? startupGrid() : w.grid, this.snap, startup ? 1 : scale, startup ? 'Grid Startup Options' : undefined);
+        if (!r) return;
+        if (startup) saveStartupGrid(r.grid);
+        else if (w) w.grid = r.grid;
+        this.snap = r.snap;
+        this.status.setSnap(this.snap, this.snapCenter, this.snapMid);
+        this.renderAll();
+        this.refresh();
+        return;
+      }
+      case Cmd.OptionsBackground: {
+        const black = await backgroundDialog(this.background);
+        if (black === null) return;
+        this.background = black ? 'black' : 'white';
+        saveBackground(this.background);
+        for (const win of this.mdi.windows) win.background = this.background;
+        this.renderAll();
         return;
       }
       case Cmd.FileSave:
@@ -769,8 +816,7 @@ export class App implements DrawingWindowHost, ToolHost {
   private snapPoint(w: DrawingWindow, raw: Pt, use: boolean): { p: Pt; snapped: boolean } {
     const doc = w.doc;
     if (this.snap === 'grid') {
-      const g = GRID_SPACING * doc.scale;
-      return { p: { x: Math.round(raw.x / g) * g, y: Math.round(raw.y / g) * g }, snapped: true };
+      return { p: snapToGrid(raw, w.grid, doc.scale), snapped: true };
     }
     if (this.snap === 'off') return { p: raw, snapped: false };
     const ents = doc.drawing.entities;
@@ -822,7 +868,16 @@ export class App implements DrawingWindowHost, ToolHost {
     this.updatePrompt();
   }
 
+  private syncLayers(): void {
+    const w = this.active;
+    if (w) this.toolbar.setLayers(w.doc.layerNames, w.doc.drawing.header.currentLayer);
+  }
+
   private runControl(id: string): void {
+    if (id === 'layerDialog') {
+      void this.run(Cmd.ViewSetLayer);
+      return;
+    }
     if (id === 'layerChanged') {
       const w = this.mdi.active;
       if (w) w.doc.drawing.header.currentLayer = this.toolbar.currentLayer;
@@ -885,7 +940,9 @@ export class App implements DrawingWindowHost, ToolHost {
   private addWindow(doc: DrawingDocument): DrawingWindow | null {
     if (!this.canAddWindow()) return null;
     const w = new DrawingWindow(doc, this);
+    w.background = this.background;
     doc.onChange.push(() => {
+      if (w === this.mdi.active) this.syncLayers();
       w.updateTitle();
       w.render();
       if (w === this.mdi.active) document.title = `DeltaCad - [${w.title}]`;
@@ -1118,6 +1175,14 @@ export class App implements DrawingWindowHost, ToolHost {
 
   /** Esc clears typing, then drops a half-made object, then ends the command and unselects everything. */
   private escape(): void {
+    const vd = this.active?.doc;
+    if (vd && vd.viewLayer !== null && !this.entry) {
+      vd.viewLayer = null;
+      vd.rebuild();
+      this.renderAll();
+      this.updatePrompt();
+      return;
+    }
     if (this.entry) {
       this.entry = '';
       this.showEntry();

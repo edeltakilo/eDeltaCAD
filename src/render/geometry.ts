@@ -707,10 +707,11 @@ export function buildContext(drawing: DcDrawing): BuildContext {
   };
 }
 
-export function drawingPrimitives(drawing: DcDrawing): Primitive[] {
+export function drawingPrimitives(drawing: DcDrawing, visible: (e: DcEntity) => boolean = () => true): Primitive[] {
   const ctx = buildContext(drawing);
   const out: Primitive[] = [];
   drawing.entities.forEach((e, i) => {
+    if (!visible(e)) return;
     const start = out.length;
     entityPrimitives(e, ctx, IDENTITY, out);
     for (let k = start; k < out.length; k++) out[k].owner = i;
