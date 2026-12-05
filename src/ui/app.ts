@@ -4,6 +4,7 @@
  */
 import { DrawingDocument } from '../document';
 import { copyPropertiesDialog, editObject } from './editObject';
+import { resetText, textInsertionDialog, textMoreDialog } from './textOptions';
 import { chooseSymbol } from './symbolsDialog';
 import { DcFormatError } from '../format/container';
 import type { DcEntity } from '../format/types';
@@ -108,6 +109,10 @@ const TOOLS: Record<number, ToolFactory> = {
   8097: (h) => new Draw.MultiSidedTool(h),
   8098: (h) => new Draw.PolyPointTool(h, 'polygon'),
   8105: (h) => new Draw.TextTool(h),
+  8106: (h) => new Draw.MultiTextTool(h),
+  8107: (h) => new Draw.CurvedTextTool(h),
+  8108: (h) => new Draw.SplineTextTool(h),
+  8109: (h) => new Draw.ParallelSplineTextTool(h),
   8128: (h) => new Draw.PolyPointTool(h, 'spline'),
   8129: (h) => new Draw.PolyPointTool(h, 'closedSpline'),
   8112: (h) => new Dim.LinearDimTool(h, 'horizontal'),
@@ -707,7 +712,10 @@ export class App implements DrawingWindowHost, ToolHost {
     return {
       font: { face: t.font, bold: t.style.includes('Bold'), italic: t.style.includes('Italic') },
       height: parseFloat(t.height) || 12,
-      angle: 0,
+      angle: t.angle,
+      flags: t.flags,
+      charSpacing: t.charSpacing,
+      lineSpacing: t.lineSpacing,
     };
   }
 
@@ -827,6 +835,16 @@ export class App implements DrawingWindowHost, ToolHost {
         const keep = doc.drawing.entities.filter((e) => !(e.type === 0 && e.lineType === 0));
         if (keep.length !== doc.drawing.entities.length) doc.commit('Erase temp points', keep);
       }
+      return;
+    }
+    if (id === 'textInsertion' || id === 'textMore' || id === 'textReset') {
+      const t = this.toolbar.text;
+      const done = () => this.toolbar.render();
+      if (id === 'textReset') {
+        resetText(t);
+        done();
+      } else if (id === 'textInsertion') void textInsertionDialog(t).then(done);
+      else void textMoreDialog(t, this.mdi.active?.doc.drawing.header.scale || 1).then(done);
       return;
     }
     const label = id.replace(/([A-Z])/g, ' $1').toLowerCase();

@@ -15,6 +15,9 @@ export const IDOK = 1;
 export const IDCANCEL = 2;
 /** The OwnerDraw colour button found in every Edit dialog. */
 export const ID_COLOR = 1314;
+/** OwnerDraw insertion point picker and justification buttons of the text dialogs. */
+export const ID_INSERTION = 1213;
+export const ID_JUSTIFY = 1228;
 
 export interface ResDialog {
   readonly root: HTMLElement;
@@ -30,6 +33,8 @@ export interface ResDialog {
   setChecked(id: number, on: boolean): void;
   /** The colour picked on the colour button (palette index). */
   color: number;
+  /** Insertion point (control 1213) and justification (1228) as stored text flag bits. */
+  textFlags: number;
   hide(id: number): void;
   /** Make these radio buttons one group (the resources do not say which go together). */
   group(ids: number[]): void;
@@ -64,6 +69,8 @@ export function openResDialog(
     let prevKind = '';
     let colorIndex = 0;
     let colorSwatch: HTMLElement | null = null;
+    let textFlags = 16;
+    const flagViews: (() => void)[] = [];
     const put = (el: HTMLElement, x: number, y: number, w: number, hgt: number) => {
       el.style.left = `${x * DLU_X}px`;
       el.style.top = `${y * DLU_Y}px`;
@@ -113,6 +120,13 @@ export function openResDialog(
       set color(i: number) {
         colorIndex = i;
         if (colorSwatch) colorSwatch.style.background = PALETTE[i] ?? '#000';
+      },
+      get textFlags() {
+        return textFlags;
+      },
+      set textFlags(f: number) {
+        textFlags = f;
+        flagViews.forEach((v) => v());
       },
       hide(id) {
         for (const e of byId.get(id) ?? []) (e.parentElement instanceof HTMLLabelElement ? e.parentElement : e).style.display = 'none';
@@ -206,6 +220,30 @@ export function openResDialog(
               pop.style.top = `${r.bottom}px`;
               overlay.append(pop);
             });
+          } else if (id === ID_INSERTION) {
+            // Three columns (left, centre, right) by four rows (top, centre, baseline, bottom).
+            el = h('div', { class: 'res-insertion' });
+            const cells: HTMLElement[] = [];
+            for (let v = 0; v < 4; v++)
+              for (let c = 0; c < 3; c++) {
+                const b = h('button', { type: 'button', class: 'res-ins-cell', title: `${['Top', 'Center', 'Baseline', 'Bottom'][v]} ${['left', 'center', 'right'][c]}` });
+                b.style.left = `calc(${c} * (100% - 10px) / 2)`;
+                b.style.top = `calc(${v} * (100% - 10px) / 3)`;
+                b.addEventListener('click', () => (api.textFlags = (textFlags & ~0x1e) | (c * 2) | (v * 8)));
+                cells.push(b);
+                el.append(b);
+              }
+            el.append(h('div', { class: 'res-ins-sample' }, 'Xyz'));
+            flagViews.push(() => cells.forEach((b, i) => b.classList.toggle('on', i === ((textFlags >> 3) & 3) * 3 + ((textFlags >> 1) & 3))));
+          } else if (id === ID_JUSTIFY) {
+            el = h('div', { class: 'res-justify' });
+            const btns = ['Left', 'Center', 'Right', 'Both'].map((name, j) => {
+              const b = h('button', { type: 'button', class: `res-just-btn j${j}`, title: `${name} justification` }, h('span'), h('span'), h('span'));
+              b.addEventListener('click', () => (api.textFlags = (textFlags & ~0x60) | (j << 5)));
+              el.append(b);
+              return b;
+            });
+            flagViews.push(() => btns.forEach((b, j) => b.classList.toggle('on', j === ((textFlags >> 5) & 3))));
           } else el = h('div', { class: 'res-owner' });
           break;
         default:
@@ -236,6 +274,7 @@ export function openResDialog(
       }
     };
     document.addEventListener('keydown', onKey, true);
+    flagViews.forEach((v) => v());
     setup(api);
     (form.querySelector('input, select, textarea') as HTMLElement | null)?.focus();
   });

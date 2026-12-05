@@ -30,7 +30,16 @@ export interface TextProps {
   font: string;
   style: string;
   height: string;
+  /** Insertion point and justification bits (16: left end of the baseline). */
+  flags: number;
+  angle: number;
+  charSpacing: number;
+  lineSpacing: number;
 }
+
+export const FONT_FACES = ['Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Tahoma'];
+export const FONT_STYLES = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
+export const DEFAULT_TEXT: TextProps = { font: 'Arial', style: 'Regular', height: '12', flags: 16, angle: 0, charSpacing: 0, lineSpacing: 0 };
 
 export interface ToolbarHost {
   runButton(tab: ToolbarTab, id: number): void;
@@ -53,7 +62,7 @@ export class Toolbar {
   private activeButton = new Map<string, number>();
   readonly props = new Map<string, TabProps>();
   readonly toggles = new Map<string, boolean>([['temp', true]]);
-  text: TextProps = { font: 'Arial', style: 'Regular', height: '12' };
+  text: TextProps = { ...DEFAULT_TEXT };
   dimPrecision = 2;
   arrowsIn = true;
   pointWeight = 1;
@@ -203,6 +212,8 @@ export class Toolbar {
       }
       case 'button': {
         const el = h('button', { class: 'tb-push', type: 'button' }, c.label);
+        // DeltaCad turns More red while a non-standard angle or spacing is set.
+        if (c.id === 'textMore' && (this.text.angle !== 0 || this.text.charSpacing !== 0 || this.text.lineSpacing !== 0)) el.style.color = '#f00';
         el.addEventListener('click', () => this.host.runControl(c.id));
         return el;
       }
@@ -212,13 +223,13 @@ export class Toolbar {
           this.host.runControl('layerChanged');
         }, 'tb-wide');
       case 'font':
-        return this.select(['Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Tahoma'], 0, (i) => {
-          this.text.font = ['Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Tahoma'][i];
+        return this.select(FONT_FACES, Math.max(0, FONT_FACES.indexOf(this.text.font)), (i) => {
+          this.text.font = FONT_FACES[i];
           this.render();
         }, 'tb-font');
       case 'fontStyle':
-        return this.select(['Regular', 'Italic', 'Bold', 'Bold Italic'], 0, (i) => {
-          this.text.style = ['Regular', 'Italic', 'Bold', 'Bold Italic'][i];
+        return this.select(FONT_STYLES, Math.max(0, FONT_STYLES.indexOf(this.text.style)), (i) => {
+          this.text.style = FONT_STYLES[i];
           this.render();
         });
       case 'textHeight':

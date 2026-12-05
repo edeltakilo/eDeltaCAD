@@ -2,7 +2,7 @@
  * Finding objects under the cursor and inside selection boxes, using the
  * same primitives the renderer draws.
  */
-import type { Bounds, Primitive, Pt } from '../render/geometry';
+import { pathTextBoxes, type Bounds, type Primitive, type Pt } from '../render/geometry';
 import { segmentDistance } from './entities';
 
 /** Bounds of one primitive (text uses its turned box). */
@@ -42,6 +42,8 @@ function primOutline(p: Primitive): Pt[] {
         [-hw, hh],
       ].map(([dx, dy]) => ({ x: p.center.x + dx * c - dy * s, y: p.center.y + dx * s + dy * c }));
     }
+    case 'pathText':
+      return pathTextBoxes(p).flat();
   }
 }
 
@@ -66,6 +68,14 @@ export function primDistance(prim: Primitive, p: Pt): number {
       const box = primOutline(prim);
       if (pointInPolygon(p, box)) return 0;
       return polyDistance(p, box, true);
+    }
+    case 'pathText': {
+      let best = Infinity;
+      for (const box of pathTextBoxes(prim)) {
+        if (pointInPolygon(p, box)) return 0;
+        best = Math.min(best, polyDistance(p, box, true));
+      }
+      return best;
     }
     case 'fill':
       if (pointInPolygon(p, prim.pts)) return 0;

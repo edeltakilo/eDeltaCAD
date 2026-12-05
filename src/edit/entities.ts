@@ -12,6 +12,9 @@ import type {
   DcPoint,
   DcRect,
   DcTextEntity,
+  DcCTextEntity,
+  DcSpTextEntity,
+  DcSplineEntity,
 } from '../format/types';
 import { EntityType } from '../format/types';
 import { PALETTE_BGR } from '../format/writer';
@@ -175,6 +178,30 @@ export interface NewText {
   /** Degrees, counter-clockwise. */
   angle: number;
   font: FontInfo;
+  /** Insertion point and justification bits, as stored (default: left end of the baseline). */
+  flags?: number;
+  /** Multi-line text: the width to the right margin; the text is wrapped to it. */
+  wrap?: number;
+  charSpacing?: number;
+  lineSpacing?: number;
+}
+
+/** Break text into lines no wider than `width`, at spaces where possible (explicit line breaks kept). */
+export function wrapText(text: string, width: number, measure: (s: string) => number): string[] {
+  const out: string[] = [];
+  for (const para of text.split(/\r?\n/)) {
+    const words = para.split(' ');
+    let line = '';
+    for (const w of words) {
+      const next = line ? `${line} ${w}` : w;
+      if (line && measure(next) > width) {
+        out.push(line);
+        line = w;
+      } else line = next;
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 /** Find or add a font table entry for a face and style. Returns the index and the new font list. */
@@ -193,11 +220,13 @@ export function fontIndexFor(fonts: DcFont[], f: FontInfo): { index: number; fon
   return { index: fonts.length, fonts: [...fonts, font] };
 }
 
-/** Single-line text with its insertion point at the left end of the baseline. */
+/** Text (single or multi-line). The flags place the insertion point on the text box. */
 export function makeText(d: DcDrawing, p: NewProps, at: Pt, t: NewText, fontIndex: number): DcTextEntity {
-  const lines = t.text.split('\n');
   const cell = (t.height / 72) * (d.header.scale || 1);
-  const width = Math.max(...lines.map((l) => measureTextWidth(l, t.font, cell)));
+  const measure = (l: string) => measureTextWidth(l, t.font, cell);
+  const lines = t.wrap && t.wrap > 0 ? wrapText(t.text, t.wrap, measure) : t.text.split(/\r?\n/);
+  const width = t.wrap && t.wrap > 0 ? t.wrap : Math.max(...lines.map(measure));
+  const flags = t.flags ?? TEXT_BASELINE;
   const e: DcTextEntity = {
     ...base(d, p, { x1: 0, y1: 0, x2: 0, y2: 0 }),
     lineType: 0,
@@ -208,29 +237,69 @@ export function makeText(d: DcDrawing, p: NewProps, at: Pt, t: NewText, fontInde
     i2: lines.length,
     x: at.x,
     y: at.y,
-    charSpacing: 0,
-    lineSpacing: 0,
+    charSpacing: t.charSpacing ?? 0,
+    lineSpacing: t.lineSpacing ?? 0,
     angle: t.angle,
     height: t.height,
-    textFlags: TEXT_BASELINE,
+    textFlags: flags,
     text: { text: lines.join('\r\n'), raw: lines.join('\r\n') + '\0' },
   };
-  // Box in text space: x from 0 to width, y from the descent below the baseline of the last line up.
+  // Box in text space, relative to the insertion point.
   const h = cell * lines.length;
-  const bottom = -cell * DESCENT - cell * (lines.length - 1);
-  const c = textBoxCorners(at, width, h, bottom, t.angle);
+  const hPos = flags & 6;
+  const left = hPos === 2 ? -width / 2 : hPos === 4 ? -width : 0;
+  const v = (flags >> 3) & 3;
+  const bottom = v === 0 ? -h : v === 1 ? -h / 2 : v === 2 ? -cell * DESCENT - cell * (lines.length - 1) : 0;
+  const c = textBoxCorners(at, width, h, bottom, t.angle, left);
   const rect = rectOf(c);
   return { ...e, rect, size: sizeOf(rect) };
 }
 
-function textBoxCorners(at: Pt, w: number, h: number, bottom: number, angleDeg: number): Pt[] {
+/** Curved text: the insertion point sits on a circle of the given radius (negative curves the other way). */
+export function makeCText(d: DcDrawing, p: NewProps, at: Pt, radius: number, t: NewText, fontIndex: number): DcCTextEntity {
+  const e: DcCTextEntity = {
+    ...base(d, p, { x1: at.x, y1: at.y, x2: at.x, y2: at.y }),
+    lineType: 0,
+    lineWeight: 0,
+    type: EntityType.CText,
+    i1: fontIndex,
+    geom: [at.x, at.y, t.charSpacing ?? 0, radius, t.angle, t.height],
+    i3: t.flags ?? TEXT_BASELINE,
+    text: { text: t.text, raw: t.text + '\0' },
+  };
+  return withBounds(d, e);
+}
+
+/** Spline text along a smooth curve through the given points (stored like a spline). */
+export function makeSpText(d: DcDrawing, p: NewProps, through: Pt[], t: NewText, fontIndex: number): DcSpTextEntity {
+  const spline = makeSpline(d, p, through) as DcSplineEntity;
+  return spTextOn(d, p, spline.points, t, fontIndex);
+}
+
+/** Spline text on an existing chain of Bezier points. */
+export function spTextOn(d: DcDrawing, p: NewProps, points: Pt[], t: NewText, fontIndex: number): DcSpTextEntity {
+  const e: DcSpTextEntity = {
+    ...base(d, p, rectOf(points)),
+    lineType: 0,
+    lineWeight: 0,
+    type: EntityType.SpText,
+    i1: fontIndex,
+    geom: [t.charSpacing ?? 0, t.height],
+    i2: t.flags ?? TEXT_BASELINE,
+    points: points.map((q) => ({ ...q })),
+    text: { text: t.text, raw: t.text + '\0' },
+  };
+  return withBounds(d, e);
+}
+
+function textBoxCorners(at: Pt, w: number, h: number, bottom: number, angleDeg: number, left = 0): Pt[] {
   const cs = Math.cos(angleDeg * DEG);
   const sn = Math.sin(angleDeg * DEG);
   return [
-    [0, bottom],
-    [w, bottom],
-    [w, bottom + h],
-    [0, bottom + h],
+    [left, bottom],
+    [left + w, bottom],
+    [left + w, bottom + h],
+    [left, bottom + h],
   ].map(([u, v]) => ({ x: at.x + u * cs - v * sn, y: at.y + u * sn + v * cs }));
 }
 
@@ -464,7 +533,7 @@ export function transformEntity(d: DcDrawing, e: DcEntity, m: Similarity, mirror
     case EntityType.Spline:
       return withBounds(d, { ...e, rectRaw: undefined, points: e.points.map(P) });
     case EntityType.SpText:
-      return withBounds(d, { ...e, rectRaw: undefined, points: e.points.map(P) });
+      return withBounds(d, { ...e, rectRaw: undefined, points: e.points.map(P), geom: [e.geom[0] * m.scale, e.geom[1] * m.scale] });
     case EntityType.Text: {
       const at = P({ x: e.x, y: e.y });
       const c = P({ x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 });
@@ -496,7 +565,11 @@ export function transformEntity(d: DcDrawing, e: DcEntity, m: Similarity, mirror
       const c = P({ x: g[0], y: g[1] });
       g[0] = c.x;
       g[1] = c.y;
-      return { ...e, geom: g, ...rectAndSize(rectOf(corners.map(P))) };
+      g[2] *= m.scale;
+      g[3] *= m.scale;
+      g[4] = normDeg(mapAngle(m, g[4]));
+      g[5] *= m.scale;
+      return withBounds(d, { ...e, geom: g, rectRaw: undefined });
     }
     case EntityType.Dimension: {
       const g = [...e.geom];
@@ -553,10 +626,6 @@ export function translateEntity(e: DcEntity, dx: number, dy: number): DcEntity {
     default:
       return { ...e, ...b };
   }
-}
-
-function rectAndSize(rect: DcRect) {
-  return { rect, rectRaw: undefined, size: sizeOf(rect) };
 }
 
 function normDeg(a: number): number {

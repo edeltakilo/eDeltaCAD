@@ -14,10 +14,16 @@ import {
   makeShape,
   makeSpline,
   makeText,
+  makeCText,
+  makeSpText,
+  rectOf,
+  sizeOf,
+  spTextOn,
+  type NewText,
 } from '../edit/entities';
-import type { DcEntity } from '../format/types';
+import type { DcEntity, DcFont } from '../format/types';
 import { EntityType } from '../format/types';
-import { lineEndpoints, type Pt } from '../render/geometry';
+import { bezierPoints, lineEndpoints, type Pt } from '../render/geometry';
 import { fmt, fmtPt, type Tool, type ToolHost } from './tool';
 
 const DEG = Math.PI / 180;
@@ -1036,6 +1042,36 @@ export class PolyPointTool extends StepTool {
 
 // ---- Text ----
 
+/** The text options of the Text tab, ready for the entity makers. */
+function newText(host: ToolHost, text: string, extra: Partial<NewText> = {}): { t: NewText; index: number; fonts: DcFont[] } {
+  const ts = host.textSettings();
+  const { index, fonts } = fontIndexFor(host.doc.drawing.header.fonts, ts.font);
+  const t: NewText = {
+    text,
+    height: ts.height,
+    angle: ts.angle,
+    font: ts.font,
+    flags: ts.flags,
+    charSpacing: ts.charSpacing,
+    lineSpacing: ts.lineSpacing,
+    ...extra,
+  };
+  return { t, index, fonts };
+}
+
+/** A short upright bar where the text will go. */
+function caret(ctx: CanvasRenderingContext2D, w: import('../ui/drawingWindow').DrawingWindow, p: Pt): void {
+  const s = w.view.toScreen(p);
+  ctx.save();
+  ctx.strokeStyle = w.background === 'black' ? '#fff' : '#000';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(Math.round(s.x) + 0.5, s.y - 12);
+  ctx.lineTo(Math.round(s.x) + 0.5, s.y + 3);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Single line text (8105): insertion point, then type the text and press Enter. */
 export class TextTool extends StepTool {
   constructor(host: ToolHost) {
@@ -1061,24 +1097,364 @@ export class TextTool extends StepTool {
     if (!this.pts.length || !s) return;
     const at = this.pts[0];
     this.pts = [];
-    const t = this.host.textSettings();
     const doc = this.host.doc;
-    const { index, fonts } = fontIndexFor(doc.drawing.header.fonts, t.font);
-    const e = makeText(doc.drawing, this.props, at, { text: s, height: t.height, angle: t.angle, font: t.font }, index);
-    doc.add('Text', [e], fonts);
+    const { t, index, fonts } = newText(this.host, s);
+    doc.add('Text', [makeText(doc.drawing, this.props, at, t, index)], fonts);
     this.host.refresh();
   }
 
   overlay(ctx: CanvasRenderingContext2D, w: import('../ui/drawingWindow').DrawingWindow): void {
-    if (!this.pts.length) return;
-    const s = w.view.toScreen(this.pts[0]);
-    ctx.save();
-    ctx.strokeStyle = w.background === 'black' ? '#fff' : '#000';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(Math.round(s.x) + 0.5, s.y - 12);
-    ctx.lineTo(Math.round(s.x) + 0.5, s.y + 3);
-    ctx.stroke();
-    ctx.restore();
+    if (this.pts.length) caret(ctx, w, this.pts[0]);
+  }
+}
+
+/** Multi line text (8106): insertion point, width to the right margin, then the text, wrapped to that width. */
+export class MultiTextTool extends StepTool {
+  private width: number | null = null;
+
+  constructor(host: ToolHost) {
+    super(host, 8106, 'Text');
+  }
+
+  prompt(): string {
+    if (!this.pts.length) return 'Select text insertion point or enter X,Y';
+    if (this.width === null) return 'Select the right margin or enter the width';
+    return 'Type the text and press ENTER (CTRL+ENTER starts a new line)';
+  }
+
+  takesText(): boolean {
+    return this.width !== null;
+  }
+
+  /** Width from the insertion point to p, measured along the text direction. */
+  private widthTo(p: Pt): number {
+    const a = this.host.textSettings().angle * DEG;
+    const o = this.pts[0];
+    return Math.abs((p.x - o.x) * Math.cos(a) + (p.y - o.y) * Math.sin(a));
+  }
+
+  point(p: Pt): void {
+    if (!this.pts.length) this.pts = [p];
+    else if (this.width === null) {
+      const w = this.widthTo(p);
+      if (w > 1e-9) this.width = w;
+    }
+    this.host.refresh();
+  }
+
+  number(v: number): boolean {
+    if (!this.pts.length || this.width !== null || !(v > 0)) return false;
+    this.width = v;
+    this.host.refresh();
+    return true;
+  }
+
+  text(s: string): void {
+    if (!this.pts.length || this.width === null || !s) return;
+    const at = this.pts[0];
+    const doc = this.host.doc;
+    const { t, index, fonts } = newText(this.host, s, { wrap: this.width });
+    this.pts = [];
+    this.width = null;
+    doc.add('Multi line text', [makeText(doc.drawing, this.props, at, t, index)], fonts);
+    this.host.refresh();
+  }
+
+  cancel(): boolean {
+    if (this.width !== null) {
+      this.width = null;
+      return true;
+    }
+    return super.cancel();
+  }
+
+  protected rubber(c: Pt): DcEntity[] {
+    if (!this.pts.length || this.width !== null) return [];
+    const a = this.host.textSettings().angle * DEG;
+    const o = this.pts[0];
+    const w = this.widthTo(c);
+    return [makeLine(this.d, this.props, o, { x: o.x + w * Math.cos(a), y: o.y + w * Math.sin(a) })];
+  }
+
+  overlay(ctx: CanvasRenderingContext2D, w: import('../ui/drawingWindow').DrawingWindow): void {
+    if (this.pts.length) caret(ctx, w, this.pts[0]);
+  }
+}
+
+/** Curved text (8107): insertion point, then the centre (or a typed radius), then the text. */
+export class CurvedTextTool extends StepTool {
+  private radius: number | null = null;
+  private angle = 0;
+
+  constructor(host: ToolHost) {
+    super(host, 8107, 'Text');
+  }
+
+  prompt(): string {
+    if (!this.pts.length) return 'Select text insertion point or enter X,Y';
+    if (this.radius === null) return 'Select the center point, or enter the radius';
+    return 'Type the text and press ENTER';
+  }
+
+  takesText(): boolean {
+    return this.radius !== null;
+  }
+
+  /** Radius and text angle for a centre at c: the text stands on the circle, facing away from c. */
+  private fromCenter(c: Pt): { radius: number; angle: number } {
+    const o = this.pts[0];
+    return { radius: dist(o, c), angle: angleOf(c, o) - 90 };
+  }
+
+  point(p: Pt): void {
+    if (!this.pts.length) this.pts = [p];
+    else if (this.radius === null) {
+      const r = this.fromCenter(p);
+      if (r.radius > 1e-9) {
+        this.radius = r.radius;
+        this.angle = r.angle;
+      }
+    }
+    this.host.refresh();
+  }
+
+  number(v: number): boolean {
+    if (!this.pts.length || this.radius !== null || Math.abs(v) < 1e-12) return false;
+    this.radius = v;
+    this.angle = this.host.textSettings().angle;
+    this.host.refresh();
+    return true;
+  }
+
+  text(s: string): void {
+    if (!this.pts.length || this.radius === null || !s) return;
+    const doc = this.host.doc;
+    const { t, index, fonts } = newText(this.host, s, { angle: this.angle });
+    const e = makeCText(doc.drawing, this.props, this.pts[0], this.radius, t, index);
+    this.pts = [];
+    this.radius = null;
+    doc.add('Curved text', [e], fonts);
+    this.host.refresh();
+  }
+
+  cancel(): boolean {
+    if (this.radius !== null) {
+      this.radius = null;
+      return true;
+    }
+    return super.cancel();
+  }
+
+  protected rubber(c: Pt): DcEntity[] {
+    if (!this.pts.length) return [];
+    const o = this.pts[0];
+    if (this.radius === null) {
+      const r = dist(o, c);
+      return r > 1e-9 ? [makeCircle(this.d, this.props, c, r), makeLine(this.d, this.props, c, o)] : [];
+    }
+    const a = this.angle * DEG;
+    const centre = { x: o.x + this.radius * Math.sin(a), y: o.y - this.radius * Math.cos(a) };
+    return [makeCircle(this.d, this.props, centre, Math.abs(this.radius))];
+  }
+
+  overlay(ctx: CanvasRenderingContext2D, w: import('../ui/drawingWindow').DrawingWindow): void {
+    if (this.pts.length) caret(ctx, w, this.pts[0]);
+  }
+}
+
+/** Spline text (8108): the spline's points, ENTER, then the text. */
+export class SplineTextTool extends StepTool {
+  private done = false;
+
+  constructor(host: ToolHost) {
+    super(host, 8108, 'Text');
+  }
+
+  prompt(): string {
+    if (this.done) return 'Type the text and press ENTER';
+    if (!this.pts.length) return 'Select first point of the spline or enter X,Y';
+    return 'Select next point, enter length or X,Y, or press ENTER to end entering the spline points';
+  }
+
+  takesText(): boolean {
+    return this.done;
+  }
+
+  point(p: Pt): void {
+    if (this.done) return;
+    super.point(p);
+  }
+
+  number(v: number): boolean {
+    return !this.done && this.lengthNumber(v);
+  }
+
+  private through(): Pt[] {
+    return this.pts.filter((p, i) => i === 0 || dist(p, this.pts[i - 1]) > 1e-12);
+  }
+
+  enter(): void {
+    if (this.done) return;
+    if (this.through().length >= 2) this.done = true;
+    else this.pts = [];
+    this.host.refresh();
+  }
+
+  text(s: string): void {
+    if (!this.done || !s) return;
+    const doc = this.host.doc;
+    const { t, index, fonts } = newText(this.host, s);
+    const e = makeSpText(doc.drawing, this.props, this.through(), t, index);
+    this.pts = [];
+    this.done = false;
+    doc.add('Spline text', [e], fonts);
+    this.host.refresh();
+  }
+
+  cancel(): boolean {
+    if (this.done) {
+      this.done = false;
+      return true;
+    }
+    return super.cancel();
+  }
+
+  protected rubber(c: Pt): DcEntity[] {
+    const pts = this.done ? this.through() : [...this.through(), c];
+    if (pts.length < 2) return [];
+    return [makeSpline(this.d, this.props, pts)];
+  }
+}
+
+/** Bezier points offset sideways by `off` (positive to the left of the direction of travel). */
+export function offsetBezier(pts: Pt[], off: number): Pt[] {
+  const n = pts.length;
+  const normalAt = (i: number): Pt => {
+    // Anchors use the chord between their neighbours; control points follow their anchor.
+    const k = i % 3 === 0 ? i : i % 3 === 1 ? i - 1 : i + 1;
+    const a = pts[Math.max(0, k - 1)];
+    const b = pts[Math.min(n - 1, k + 1)];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const L = Math.hypot(dx, dy) || 1;
+    return { x: -dy / L, y: dx / L };
+  };
+  return pts.map((p, i) => {
+    const nrm = normalAt(i);
+    return { x: p.x + nrm.x * off, y: p.y + nrm.y * off };
+  });
+}
+
+/** Parallel spline text (8109): pick a spline or spline text, place the copy, then type its text. */
+export class ParallelSplineTextTool extends StepTool {
+  private source: Pt[] | null = null;
+  private placed: Pt[] | null = null;
+  private lastOffset: number | null = null;
+
+  constructor(host: ToolHost) {
+    super(host, 8109, 'Text');
+  }
+
+  prompt(): string {
+    if (!this.source) return 'Select an existing spline or spline text';
+    if (!this.placed) {
+      const base = 'Select the new location or enter the offset distance';
+      return this.lastOffset !== null ? `${base}, or press ENTER for ${fmt(this.lastOffset)}` : base;
+    }
+    return 'Type the text and press ENTER';
+  }
+
+  picksObjects(): boolean {
+    return !this.source;
+  }
+
+  accepts(e: DcEntity): boolean {
+    return e.type === EntityType.Spline || e.type === EntityType.SpText;
+  }
+
+  takesText(): boolean {
+    return !!this.placed;
+  }
+
+  object(index: number): void {
+    const e = this.host.doc.drawing.entities[index];
+    if (!e || (e.type !== EntityType.Spline && e.type !== EntityType.SpText) || e.points.length < 4) return;
+    this.source = e.points.map((p) => ({ ...p }));
+    this.host.refresh();
+  }
+
+  /** Signed distance from the curve to p (positive on the left). */
+  private side(p: Pt): number {
+    const curve = bezierPoints(this.source!);
+    let best = Infinity;
+    let sign = 1;
+    for (let i = 1; i < curve.length; i++) {
+      const a = curve[i - 1];
+      const b = curve[i];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2));
+      const q = { x: a.x + dx * t, y: a.y + dy * t };
+      const d = dist(p, q);
+      if (d < best) {
+        best = d;
+        sign = dx * (p.y - a.y) - dy * (p.x - a.x) >= 0 ? 1 : -1;
+      }
+    }
+    return best * sign;
+  }
+
+  private place(off: number): void {
+    if (Math.abs(off) < 1e-12) return;
+    this.lastOffset = Math.abs(off);
+    this.placed = offsetBezier(this.source!, off);
+    this.host.refresh();
+  }
+
+  point(p: Pt): void {
+    if (this.source && !this.placed) this.place(this.side(p));
+  }
+
+  number(v: number): boolean {
+    if (!this.source || this.placed) return false;
+    const s = this.cursor && this.side(this.cursor) < 0 ? -1 : 1;
+    this.place(v * s);
+    return true;
+  }
+
+  enter(): void {
+    if (this.source && !this.placed && this.lastOffset !== null) this.number(this.lastOffset);
+  }
+
+  text(s: string): void {
+    if (!this.placed || !s) return;
+    const doc = this.host.doc;
+    const { t, index, fonts } = newText(this.host, s);
+    const e = spTextOn(doc.drawing, this.props, this.placed, t, index);
+    this.placed = null;
+    this.source = null;
+    doc.add('Parallel spline text', [e], fonts);
+    this.host.refresh();
+  }
+
+  cancel(): boolean {
+    if (this.placed) {
+      this.placed = null;
+      return true;
+    }
+    if (this.source) {
+      this.source = null;
+      return true;
+    }
+    return false;
+  }
+
+  protected rubber(c: Pt): DcEntity[] {
+    if (!this.source) return [];
+    const pts = this.placed ?? offsetBezier(this.source, this.side(c));
+    const e = makeSpline(this.d, this.props, [pts[0], pts[pts.length - 1]]);
+    const rect = rectOf(bezierPoints(pts));
+    return [{ ...e, points: pts, rect, size: sizeOf(rect) } as DcEntity];
   }
 }

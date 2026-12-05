@@ -40,6 +40,10 @@ export interface TextSettings {
   /** Points. */
   height: number;
   angle: number;
+  /** Insertion point and justification, in the stored flag bits. */
+  flags: number;
+  charSpacing: number;
+  lineSpacing: number;
 }
 
 /** What a tool can ask of the application. */
