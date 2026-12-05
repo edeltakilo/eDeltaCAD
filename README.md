@@ -23,9 +23,10 @@ This is an early version. It can:
 - Layers: View > Set Layer (new, delete, rename, make current, on/off, all on, all off except one), View > View Layer, and Change Layer of selected objects. Objects on layers that are off are hidden and cannot be picked or snapped to; the on/off bits are saved in the file as DeltaCad saves them.
 - Grid: View > Grid and Options > Grid (spacing, base, X/Y or isometric, visible points or lines, size, colour, display every n points) with Snap to Grid following it. Options > Background Color switches between white and black.
 - Options: Drawing Scale/Units (scale buttons, 31 unit types, custom units, coordinates rescaled when the units change), Drawing Data (dimension, line, arrow, hatch and thickness values stored in the drawing), and the startup options for the Point, Line, Circle, Shapes, Text, Dimension and Spline tabs (kept in the browser), plus Reset Options.
+- Printing: File > Set Print Region (named regions with their own area, print layers, scale or fit, orientation and a page preview, saved in the drawing), Print (all regions, one region or the active window, black and white), Print Preview with paging, and Printer Setup for the paper size. Regions larger than a sheet print across several sheets.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. Printing and DXF/DWG are next.
+Commands that are not built yet are shown greyed out in the menus. DXF/DWG import and export is next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 

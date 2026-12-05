@@ -33,6 +33,7 @@ import { buildContext, entityPrimitives } from '../src/render/geometry';
 import type { ToolHost } from '../src/tools/tool';
 import { evaluateNumber, parseEntry } from '../src/ui/entry';
 import { readSymbol, readSymbolIndex } from '../src/format/symbols';
+import { MARGIN, isLandscape, layoutRegion, newRegion, regionsOf } from '../src/ui/printing';
 
 const load = (name: string) => readDrawing(new Uint8Array(readFileSync(`tests/fixtures/samples/${name}`)));
 const props: NewProps = { color: 1, lineType: 0, lineWeight: 1, layer: 0 };
@@ -686,5 +687,43 @@ describe('drawing options', () => {
     expect(doc.drawing.header.scale).toBe(48);
     const again = readDrawing(writeDrawing(doc.drawing));
     expect(again.header.scale).toBe(48);
+  });
+});
+
+describe('printing', () => {
+  const letter = { name: 'Letter', w: 8.5, h: 11 };
+  const house = () => new DrawingDocument(load('HOUSE.DC'), 'HOUSE', false);
+  it('scale 0 fits the region on one sheet', () => {
+    const doc = house();
+    const v = { ...regionsOf(doc)[0], scale: 0 };
+    const job = layoutRegion(doc, v, letter)!;
+    expect(job.centers).toHaveLength(1);
+    const r = v.rect;
+    const pw = (isLandscape(v) ? 11 : 8.5) - 2 * MARGIN;
+    const ph = (isLandscape(v) ? 8.5 : 11) - 2 * MARGIN;
+    expect(job.unitsPerInch).toBeCloseTo(Math.max(Math.abs(r.x2 - r.x1) / pw, Math.abs(r.y2 - r.y1) / ph));
+  });
+  it('a fixed scale tiles sheets around the region centre', () => {
+    const doc = house();
+    const v = { ...regionsOf(doc)[0], scale: doc.scale / 2 };
+    const job = layoutRegion(doc, v, letter)!;
+    expect(job.cols * job.rows).toBe(job.centers.length);
+    expect(job.centers.length).toBeGreaterThan(1);
+    const cx = job.centers.reduce((s, c) => s + c.x, 0) / job.centers.length;
+    expect(cx).toBeCloseTo((v.rect.x1 + v.rect.x2) / 2);
+  });
+  it('an all-zero rect prints every object on the print layers', () => {
+    const doc = house();
+    const v = newRegion('all');
+    expect(layoutRegion(doc, v, letter)).not.toBeNull();
+    const none = { ...v, ints: [0, 0, 0, 0, 0, 0, 0, 0] };
+    expect(layoutRegion(doc, none, letter)).toBeNull();
+  });
+  it('print regions save with the drawing', () => {
+    const doc = house();
+    const views = [...regionsOf(doc), newRegion('third')];
+    doc.commitHeader('Print region', { views });
+    const again = readDrawing(writeDrawing(doc.drawing));
+    expect(again.header.views.map((v) => v.name.text)).toContain('third');
   });
 });

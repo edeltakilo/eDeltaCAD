@@ -10,6 +10,8 @@ export const Cmd = {
   FileSave: 8005,
   FileSaveAs: 8006,
   FilePrint: 8017,
+  FilePrinterSetup: 8018,
+  FilePrintRegion: 8019,
   FilePrintPreview: 8020,
   FileExit: 8025,
   EditRedo: 8026,

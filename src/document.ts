@@ -54,6 +54,8 @@ export class DrawingDocument {
   private redoStack: Snapshot[] = [];
   private hitIndex: HitIndex | null = null;
   private snapCache: Pt[] | null = null;
+  /** The last box drawn with Select (for Set Print Region). */
+  lastSelectBox: Bounds | null = null;
   /** View > View Layer: show only this layer until the next view change (not saved). */
   viewLayer: number | null = null;
   /** Called after every change to the drawing (edits, undo, redo). */

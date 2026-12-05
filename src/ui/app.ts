@@ -9,6 +9,7 @@ import { chooseSymbol } from './symbolsDialog';
 import { changeLayerDialog, layerDialog, viewLayerDialog } from './layers';
 import { gridDialog, saveStartupGrid, snapToGrid, startupGrid } from './grid';
 import { backgroundDialog, loadBackground, saveBackground } from './options';
+import { printDialog, printerSetup, printPreview, printRegionDialog } from './printing';
 import { drawingDataDialog, drawingScaleDialog } from './drawingOptions';
 import { applyStartup, clearStartup, loadStartup, startupDialog } from './startupOptions';
 import { openResDialog } from './resDialog';
@@ -204,6 +205,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.OptionsGrid, Cmd.OptionsBackground, Cmd.SelectChangeLayer,
     Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.OptionsPoint, Cmd.OptionsLine, Cmd.OptionsCircle, Cmd.OptionsShapes,
     Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
+    Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
     ...Object.values(EditCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
@@ -265,7 +267,7 @@ export class App implements DrawingWindowHost, ToolHost {
     const needsDrawing: number[] = [
       Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew, Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.SelectChangeLayer,
-      Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData,
+      Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.FilePrint, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
     ];
     const doc = this.mdi.active?.doc;
     switch (id) {
@@ -423,6 +425,21 @@ export class App implements DrawingWindowHost, ToolHost {
         this.refresh();
         return;
       }
+      case Cmd.FilePrint:
+        if (w) await printDialog(w.doc, w.view.visibleBounds(), () => printRegionDialog(w.doc, w.view.visibleBounds()));
+        return;
+      case Cmd.FilePrinterSetup:
+        await printerSetup();
+        return;
+      case Cmd.FilePrintRegion:
+        if (w) {
+          await printRegionDialog(w.doc, w.view.visibleBounds());
+          this.refresh();
+        }
+        return;
+      case Cmd.FilePrintPreview:
+        if (w) await printPreview(w.doc);
+        return;
       case Cmd.OptionsBackground: {
         const black = await backgroundDialog(this.background);
         if (black === null) return;

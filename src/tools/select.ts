@@ -99,6 +99,8 @@ export class SelectTool implements Tool {
     const a = this.corner;
     this.corner = null;
     const box: Bounds = { minX: Math.min(a.x, p.x), minY: Math.min(a.y, p.y), maxX: Math.max(a.x, p.x), maxY: Math.max(a.y, p.y) };
+    // Set Print Region's "Set to Last Select" uses this box.
+    this.host.doc.lastSelectBox = box;
     const sel = this.host.doc.selection;
     for (const i of this.host.doc.hits.inside(box)) {
       if (this.toggle && sel.has(i)) sel.delete(i);
