@@ -26,6 +26,7 @@ import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptT
 import { h } from './dom';
 import { DrawingWindow, SMALL_ZOOM_STEP, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
 import { EntryError, parseEntry } from './entry';
+import { TEMPLATE_DATA } from './templateData';
 import { MAX_WINDOWS, MdiClient } from './mdi';
 import { MenuBar } from './menubar';
 import { ACCELERATORS, MENUS } from './menuData';
@@ -54,6 +55,13 @@ export const TEMPLATES = [
   'mmSIZE_A5.DC',
   'mmSIZE_A6.DC',
 ];
+
+/** A template's bytes, embedded in the app so File > New works offline. */
+function templateBytes(name: string): Uint8Array {
+  const b64 = TEMPLATE_DATA[name];
+  if (!b64) throw new Error('template not found');
+  return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
 
 const WINDOW_LIST_BASE = 9100;
 
@@ -811,9 +819,7 @@ export class App implements DrawingWindowHost, ToolHost {
     const name = await chooseTemplate(TEMPLATES);
     if (!name) return;
     try {
-      const res = await fetch(`new/${name}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const drawing = readDrawing(new Uint8Array(await res.arrayBuffer()));
+      const drawing = readDrawing(templateBytes(name));
       this.addWindow(new DrawingDocument(drawing, this.nextSheetName(), false));
     } catch (e) {
       await messageBox(`Could not load the template ${name}: ${(e as Error).message}`, 'DeltaCad', 'error');
