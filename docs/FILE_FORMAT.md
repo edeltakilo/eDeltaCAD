@@ -63,7 +63,7 @@ Every object starts with: type byte, line type, line weight, flags, colour, laye
 | Type | Object | Fields after the common header |
 | --- | --- | --- |
 | 0x00 | Point | none; position is (x1, y1) |
-| 0x01 | Line | none; (x1, y1) to (x2, y2) |
+| 0x01 | Line | none. The rect is normalised (x1 <= x2, y1 >= y2); flag bits 0-1 give the direction: 0 horizontal, 1 vertical, 2 rising from (x1, y2) to (x2, y1), 3 falling from (x1, y1) to (x2, y2) |
 | 0x02 | Circle or ellipse | none; the rect is its bounding box |
 | 0x03 | Rectangle | none |
 | 0x04 | Text | int32 n, int32 font index, C width, int32 line count, 6 C (x, y, char spacing, line spacing, angle, height in points), int32 justification flags, str(n). Version 7 stores angle in tenths of a degree and height in tenths of a point |
@@ -85,7 +85,7 @@ The rect of a text object bounds the (possibly rotated) text box, and its `width
 - The meaning of the remaining settings values and header ints.
 - The int32 after arc geometry (always 0 except in a few arcs).
 - Text justification flag bits beyond left (0), centre (2) and right (4).
-- The object flags byte.
+- The object flags byte above bit 1 (for lines, bits 0-1 are the direction).
 - The three object types with no samples.
 
 A few single-object drawings saved from a working copy of DeltaCad would settle most of these.

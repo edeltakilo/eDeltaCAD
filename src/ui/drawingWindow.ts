@@ -21,7 +21,9 @@ export interface DrawingWindowHost {
 }
 
 /** Zoom factor of one Zoom In / Zoom Out step. */
-export const ZOOM_STEP = 2;
+export const ZOOM_STEP = Math.SQRT2;
+/** Shift+PageUp/PageDown use a smaller step. */
+export const SMALL_ZOOM_STEP = Math.pow(2, 0.25);
 
 export class DrawingWindow {
   readonly el: HTMLElement;
@@ -141,8 +143,9 @@ export class DrawingWindow {
   // ---- View commands ----
 
   private pushHistory(): void {
+    // DeltaCad remembers five previous views.
     this.history.push(this.view.snapshot());
-    if (this.history.length > 50) this.history.shift();
+    if (this.history.length > 5) this.history.shift();
   }
 
   private changed(): void {

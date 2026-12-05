@@ -19,7 +19,7 @@ import type { Pt } from '../render/geometry';
 import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
-import { DrawingWindow, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
+import { DrawingWindow, SMALL_ZOOM_STEP, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
 import { MAX_WINDOWS, MdiClient } from './mdi';
 import { MenuBar } from './menubar';
 import { ACCELERATORS, MENUS } from './menuData';
@@ -326,7 +326,10 @@ export class App implements DrawingWindowHost {
   }
 
   /** Accelerator-only commands (tab keys, panning, snap toggles). */
-  private runAccelerator(id: number): boolean {
+  private runAccelerator(id: number, key = ''): boolean {
+    const small = key.startsWith('SHIFT+');
+    const zoomStep = small ? SMALL_ZOOM_STEP : ZOOM_STEP;
+    const pan = small ? 0.025 : 0.1;
     const tabs: Record<number, string> = {
       [Cmd.TabSelect]: 'Select',
       [Cmd.TabEdit]: 'Edit',
@@ -351,22 +354,22 @@ export class App implements DrawingWindowHost {
         w?.previous();
         return true;
       case Cmd.KeyZoomIn:
-        w?.zoom(ZOOM_STEP, this.mouse ?? undefined);
+        w?.zoom(zoomStep);
         return true;
       case Cmd.KeyZoomOut:
-        w?.zoom(1 / ZOOM_STEP, this.mouse ?? undefined);
+        w?.zoom(1 / zoomStep);
         return true;
       case Cmd.PanUp:
-        w?.panFraction(0, 0.1);
+        w?.panFraction(0, pan);
         return true;
       case Cmd.PanDown:
-        w?.panFraction(0, -0.1);
+        w?.panFraction(0, -pan);
         return true;
       case Cmd.PanLeft:
-        w?.panFraction(-0.1, 0);
+        w?.panFraction(-pan, 0);
         return true;
       case Cmd.PanRight:
-        w?.panFraction(0.1, 0);
+        w?.panFraction(pan, 0);
         return true;
       case Cmd.ViewHome:
         w?.centerOn({ x: 0, y: 0 });
@@ -639,10 +642,11 @@ export class App implements DrawingWindowHost {
       if (e.type !== 'keydown') return;
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
-      const id = this.accelerators().get(keyName(e));
+      const key = keyName(e);
+      const id = this.accelerators().get(key);
       if (id !== undefined) {
         e.preventDefault();
-        if (!this.runAccelerator(id)) void this.run(id);
+        if (!this.runAccelerator(id, key)) void this.run(id);
         return;
       }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
