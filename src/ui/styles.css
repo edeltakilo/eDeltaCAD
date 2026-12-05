@@ -905,3 +905,48 @@ button {
 .res-just-btn.j1 span:nth-child(2) { align-self: center; }
 .res-just-btn.j2 span:nth-child(2) { align-self: flex-end; }
 .res-just-btn.j3 span:nth-child(2) { width: 100%; }
+
+/* Print Preview. */
+.preview-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  background: #808080;
+}
+.preview-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--face);
+  border-bottom: 1px solid #404040;
+}
+.preview-btn {
+  position: static;
+  height: 22px;
+  padding: 0 10px;
+}
+.preview-label {
+  margin-left: 12px;
+}
+.preview-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+.preview-page {
+  background: #fff;
+  box-shadow: 4px 4px 0 #404040;
+}
+.res-disabled {
+  color: #808080;
+  pointer-events: none;
+  opacity: 0.6;
+}
+.res-static.res-wrap {
+  white-space: pre-wrap;
+}

@@ -148,7 +148,8 @@ export function openResDialog(
       let el: HTMLElement;
       switch (kind) {
         case 'Static':
-          el = h('div', { class: 'res-static' }, strip(text));
+          // Windows wraps static text; only boxes taller than one line can show it.
+          el = h('div', { class: hgt >= 16 ? 'res-static res-wrap' : 'res-static' }, strip(text));
           break;
         case 'GroupBox':
           el = h('fieldset', { class: 'res-group' }, h('legend', {}, strip(text)));
