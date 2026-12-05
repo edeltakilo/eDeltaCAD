@@ -2,7 +2,7 @@
  * An MDI child window showing one drawing, with classic scroll bars.
  */
 import type { DrawingDocument } from '../document';
-import type { Bounds, Pt } from '../render/geometry';
+import type { Bounds, Primitive, Pt } from '../render/geometry';
 import { Renderer } from '../render/renderer';
 import { Viewport, type ViewState } from '../render/viewport';
 import { h } from './dom';
@@ -16,6 +16,10 @@ export interface DrawingWindowHost {
   viewChanged(w: DrawingWindow): void;
   /** Left click on the drawing at world point p. */
   canvasClick(w: DrawingWindow, p: Pt, e: MouseEvent): void;
+  /** Right click on the drawing: the same as Enter. */
+  canvasRightClick(w: DrawingWindow): void;
+  /** Entities to draw in the highlight colour. */
+  highlight(w: DrawingWindow): ReadonlySet<number> | undefined;
   /** Draw rubber-band previews and markers over the drawing. */
   drawOverlay(w: DrawingWindow, ctx: CanvasRenderingContext2D): void;
 }
@@ -135,9 +139,15 @@ export class DrawingWindow {
       background: this.background,
       settings: this.doc.settings,
       fonts: this.doc.fonts,
+      highlight: this.host.highlight(this),
     });
     this.host.drawOverlay(this, this.ctx);
     this.updateScrollBars();
+  }
+
+  /** Draw extra primitives (rubber-band previews) with this drawing's settings. */
+  drawPrims(prims: Primitive[]): void {
+    this.renderer.draw(prims, { background: this.background, settings: this.doc.settings, fonts: this.doc.fonts });
   }
 
   // ---- View commands ----
@@ -252,6 +262,10 @@ export class DrawingWindow {
       }
     });
     c.addEventListener('auxclick', (e) => e.preventDefault());
+    c.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.host.canvasRightClick(this);
+    });
   }
 
   // ---- Scroll bars ----
