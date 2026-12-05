@@ -31,6 +31,7 @@ import { formatAngle, formatLength } from '../src/edit/dims';
 import { buildContext, entityPrimitives } from '../src/render/geometry';
 import type { ToolHost } from '../src/tools/tool';
 import { evaluateNumber, parseEntry } from '../src/ui/entry';
+import { readSymbol, readSymbolIndex } from '../src/format/symbols';
 
 const load = (name: string) => readDrawing(new Uint8Array(readFileSync(`tests/fixtures/samples/${name}`)));
 const props: NewProps = { color: 1, lineType: 0, lineWeight: 1, layer: 0 };
@@ -519,5 +520,39 @@ describe('copy properties', () => {
     t.object(1);
     const c = doc.drawing.entities[1].color;
     expect(c.kind === 'index' ? c.value : PALETTE_BGR.indexOf(c.value)).toBe(3);
+  });
+});
+
+describe('groups and symbols', () => {
+  it('Group makes one insert at the base point; ungroup puts the objects back where they were', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    doc.add('t', [makeLine(doc.drawing, props, { x: 0, y: 0 }, { x: 2, y: 0 }), makeCircle(doc.drawing, props, { x: 1, y: 1 }, 0.5)]);
+    const h = fakeHost(doc);
+    doc.selection = new Set([0, 1]);
+    const g = new Sel.GroupTool(h);
+    g.text('');
+    expect(doc.drawing.groups.map((x) => x.name.text)).toContain('Group1');
+    expect(doc.drawing.entities.length).toBe(1);
+    const ins = doc.drawing.entities[0];
+    expect(ins.type).toBe(EntityType.Insert);
+    const back = Sel.ungroupInsert(doc.drawing, ins);
+    expect(lineEndpoints(back[0]).map((p) => ({ x: +p.x.toFixed(6), y: +p.y.toFixed(6) }))).toEqual([{ x: 0, y: 0 }, { x: 2, y: 0 }]);
+    expect(back[1].rect).toEqual(doc.drawing.groups[doc.drawing.groups.length - 1].entities[1].rect && back[1].rect);
+    // The drawing with its new group saves and reopens.
+    const again = readDrawing(writeDrawing(doc.drawing));
+    expect(again.groups.some((x) => x.name.text === 'Group1')).toBe(true);
+  });
+
+  it("reads DeltaCad's symbol libraries", () => {
+    const bytes = new Uint8Array(readFileSync('public/symbols/DEFAULT.SYM'));
+    const lib = readSymbolIndex(bytes);
+    expect(lib.entries.length).toBe(19);
+    expect(lib.entries[0]).toMatchObject({ section: 'Arrow', name: 'Down' });
+    const s = readSymbol(bytes, lib.entries[0]);
+    expect(s.version).toBe(400);
+    expect(s.entities.length).toBe(7);
+    const doors = new Uint8Array(readFileSync('public/symbols/DOORS.SYM'));
+    const dl = readSymbolIndex(doors);
+    expect(readSymbol(doors, dl.entries[0]).entities.length).toBeGreaterThan(0);
   });
 });

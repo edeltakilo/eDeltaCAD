@@ -4,14 +4,16 @@
  */
 import {
   applySim,
+  fontIndexFor,
   mirrorAcross,
   rotationAbout,
   scaleAbout,
   transformEntity,
   translation,
+  withBounds,
   type Similarity,
 } from '../edit/entities';
-import type { DcEntity } from '../format/types';
+import type { DcDrawing, DcEntity, DcFont } from '../format/types';
 import { EntityType } from '../format/types';
 import type { Bounds, Pt } from '../render/geometry';
 import { lineEndpoints } from '../render/geometry';
@@ -27,6 +29,7 @@ export const SelectCmd = {
   Rotate: 8040,
   Mirror: 8041,
   Scale: 8042,
+  Group: 8043,
   EraseSelected: 8044,
   Paste: 8030,
   EraseObject: 8054,
@@ -386,6 +389,77 @@ export class EraseSelectedTool extends SelectionTool {
   }
 }
 
+/** Group Selected Objects (8043): the selection becomes one inserted group, named on the Data Entry Line. */
+export class GroupTool extends SelectionTool {
+  readonly id = SelectCmd.Group;
+
+  private suggested(): string {
+    const names = new Set(this.host.doc.drawing.groups.map((g) => g.name.text.toLowerCase()));
+    let n = 1;
+    while (names.has(`group${n}`)) n++;
+    return `Group${n}`;
+  }
+
+  prompt(): string {
+    return this.hasSelection ? `Enter a name for the group, or press ENTER for ${this.suggested()}` : this.noSelection();
+  }
+
+  takesText(): boolean {
+    return this.hasSelection;
+  }
+
+  text(s: string): void {
+    this.make(s.trim() || this.suggested());
+  }
+
+  enter(): void {
+    if (this.hasSelection) this.make(this.suggested());
+  }
+
+  private make(name: string): void {
+    const doc = this.host.doc;
+    const d = doc.drawing;
+    if (d.groups.some((g) => g.name.text.toLowerCase() === name.toLowerCase())) {
+      this.host.message(`There is already a group named ${name}`);
+      return;
+    }
+    const base = selectionBase(this.host) ?? { x: 0, y: 0 };
+    const sel = [...doc.selection].sort((a, b) => a - b);
+    const m = translation(-base.x, -base.y);
+    const id = Math.max(51, ...d.groups.map((g) => g.id)) + 1;
+    const group = { id, name: { text: name, raw: name }, entities: sel.map((i) => transformEntity(d, d.entities[i], m, false)) };
+    const first = d.entities[sel[0]];
+    const insert = withBounds({ ...d, groups: [...d.groups, group] }, {
+      lineType: 0,
+      lineWeight: 0,
+      flags: 0,
+      color: first.color,
+      layer: d.header.currentLayer,
+      size: 0,
+      rect: { x1: base.x, y1: base.y, x2: base.x, y2: base.y },
+      type: EntityType.Insert,
+      group: id,
+      x: base.x,
+      y: base.y,
+      scale: 1,
+      angle: 0,
+      i: 0,
+    } as DcEntity);
+    const keep = d.entities.filter((_, i) => !doc.selection.has(i));
+    doc.commit('Group', [...keep, insert], { groups: [...d.groups, group], selection: [keep.length] });
+    this.host.startCommand(SelectCmd.Select);
+  }
+}
+
+/** The objects of an inserted group, placed where the insert puts them. */
+export function ungroupInsert(d: DcDrawing, e: DcEntity): DcEntity[] {
+  if (e.type !== EntityType.Insert) return [e];
+  const g = d.groups.find((x) => x.id === e.group);
+  if (!g) return [];
+  const m = { angle: e.angle, scale: e.scale, mirror: false, dx: e.x, dy: e.y };
+  return g.entities.map((c) => transformEntity(d, c, m, false));
+}
+
 export function eraseSelection(host: ToolHost): void {
   const doc = host.doc;
   if (!doc.selection.size) return;
@@ -448,6 +522,8 @@ export class ZOrderTool implements Tool {
 export interface Clipboard {
   entities: DcEntity[];
   base: Pt;
+  /** Fonts the text objects refer to. */
+  fonts?: DcFont[];
   /** The drawing they came from. Group inserts only paste back into it, where their group exists. */
   source: object;
 }
@@ -470,11 +546,23 @@ export class PasteTool implements Tool {
     const doc = this.host.doc;
     const d = doc.drawing;
     const m = translation(p.x - this.clip.base.x, p.y - this.clip.base.y);
+    let fonts = d.header.fonts;
+    const src = this.clip.fonts;
+    // Text keeps its typeface: point it at the same font in this drawing.
+    const remap = (e: DcEntity): DcEntity => {
+      if (!src || this.clip.source === d) return e;
+      if (e.type !== EntityType.Text && e.type !== EntityType.CText && e.type !== EntityType.SpText && e.type !== EntityType.Dimension) return e;
+      const f = src[e.i1];
+      if (!f) return { ...e, i1: 0 };
+      const r = fontIndexFor(fonts, { face: f.face.text, bold: f.logfont[4] >= 600, italic: !!f.logfont[5] });
+      fonts = r.fonts;
+      return { ...e, i1: r.index };
+    };
     const ents = this.clip.entities
       .filter((e) => e.type !== EntityType.Insert || this.clip.source === d)
-      .map((e) => transformEntity(d, e, m, false));
+      .map((e) => transformEntity(d, remap(e), m, false));
     const start = d.entities.length;
-    doc.commit('Paste', [...d.entities, ...ents], { selection: ents.map((_, i) => start + i) });
+    doc.commit('Paste', [...d.entities, ...ents], { selection: ents.map((_, i) => start + i), fonts });
     this.host.refresh();
   }
 

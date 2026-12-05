@@ -18,9 +18,11 @@ This is an early version. It can:
 - Snap to the nearest object point, to the grid or not at all, with the one-shot center and midpoint snaps.
 - Select by clicking, by box or by polygon (Ctrl+click toggles), then move or copy, rotate (including `angle,count` copies), scale, mirror, erase, nudge with the arrow keys, cut, copy and paste. Erase single objects and change the z-order from the Edit tab.
 - Edit tab: Edit Object (DeltaCad's Edit Line, Point, Circle, Text, Dim and Shape dialogs, laid out from the program's own dialog resources), Copy Properties, Move an Object Point, Slide an Endpoint (to a point, an intersecting line or a typed length), Create Corner, Chamfer and Radius, and Split. Shapes are turned into lines first, as DeltaCad does.
+- Group selected objects into a named group, edit a group's insertion point, scale and angle (DeltaCad's Edit Group dialog), and ungroup it.
+- File > Symbols: browse DeltaCad's own symbol libraries (`.SYM`) by file, section and name with a preview, then place the symbol like a paste.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. Groups and symbols, multi-line and curved text, the Layer, Grid and Options dialogs, printing and DXF/DWG are next.
+Commands that are not built yet are shown greyed out in the menus. Multi-line and curved text, the Layer, Grid and Options dialogs, printing and DXF/DWG are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 

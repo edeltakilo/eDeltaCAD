@@ -4,6 +4,7 @@
  */
 import { DrawingDocument } from '../document';
 import { copyPropertiesDialog, editObject } from './editObject';
+import { chooseSymbol } from './symbolsDialog';
 import { DcFormatError } from '../format/container';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
@@ -129,6 +130,7 @@ const TOOLS: Record<number, ToolFactory> = {
   8040: (h) => new Sel.RotateTool(h),
   8041: (h) => new Sel.MirrorTool(h),
   8042: (h) => new Sel.ScaleTool(h),
+  8043: (h) => new Sel.GroupTool(h),
   8044: (h) => new Sel.EraseSelectedTool(h),
   8051: (h) => new Mod.EditObjectTool(h),
   8052: (h) => new Mod.CopyPropertiesTool(h),
@@ -183,7 +185,7 @@ export class App implements DrawingWindowHost, ToolHost {
 
   /** Commands that work in this version. Everything else is shown greyed out. */
   private readonly implemented = new Set<number>([
-    Cmd.FileNew, Cmd.FileOpen, Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.FileExit,
+    Cmd.FileNew, Cmd.FileOpen, Cmd.FileSymbols, Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.FileExit,
     Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint, Cmd.ViewPrevious,
     Cmd.SnapNearest, Cmd.SnapGrid, Cmd.SnapOff, Cmd.ViewToolbar, Cmd.ViewStatusbar,
     Cmd.WindowTile, Cmd.WindowTileHoriz, Cmd.WindowTileVert, Cmd.WindowCascade, Cmd.WindowArrangeIcons,
@@ -246,7 +248,7 @@ export class App implements DrawingWindowHost, ToolHost {
     if (id >= WINDOW_LIST_BASE && id < WINDOW_LIST_BASE + MAX_WINDOWS) return true;
     if (!this.implemented.has(id)) return false;
     const needsDrawing: number[] = [
-      Cmd.FileClose, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
+      Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew,
     ];
     const doc = this.mdi.active?.doc;
@@ -362,6 +364,15 @@ export class App implements DrawingWindowHost, ToolHost {
         return this.newDrawing();
       case Cmd.FileOpen:
         return this.openDialog();
+      case Cmd.FileSymbols: {
+        if (!this.active) return;
+        const sym = await chooseSymbol(this.active.doc.drawing);
+        if (!sym) return;
+        this.clipboard = { entities: sym.entities, base: sym.base, source: sym, fonts: sym.fonts };
+        this.toolbar.showCommand(EditCmd.Paste);
+        this.setTool(new Sel.PasteTool(this, this.clipboard));
+        return;
+      }
       case Cmd.FileSave:
         if (this.mdi.active) await this.save(this.mdi.active.doc, false);
         return;
@@ -664,7 +675,7 @@ export class App implements DrawingWindowHost, ToolHost {
     const sel = [...doc.selection].sort((a, b) => a - b);
     const b = doc.hits.boundsOf(doc.selection);
     const base = this.basePoint ?? (b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : { x: 0, y: 0 });
-    this.clipboard = { entities: sel.map((i) => doc.drawing.entities[i]), base, source: doc.drawing };
+    this.clipboard = { entities: sel.map((i) => doc.drawing.entities[i]), base, source: doc.drawing, fonts: doc.drawing.header.fonts };
     if (cut) Sel.eraseSelection(this);
     this.refresh();
   }
