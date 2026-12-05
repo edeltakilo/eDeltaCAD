@@ -552,6 +552,10 @@ export function objectLength(e: DcEntity, host: ToolHost): number {
   }
   let total = 0;
   for (const p of entityPrimitives(e, buildContext(host.doc.drawing))) {
+    if (p.kind === 'pathText' && e.type === EntityType.SpText) {
+      for (let i = 1; i < p.path.length; i++) total += dist(p.path[i - 1], p.path[i]);
+      continue;
+    }
     if (p.kind !== 'stroke' && p.kind !== 'fill') continue;
     const pts = p.kind === 'stroke' && !p.closed ? p.pts : [...p.pts, p.pts[0]];
     for (let i = 1; i < pts.length; i++) total += dist(pts[i - 1], pts[i]);

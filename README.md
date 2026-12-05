@@ -13,7 +13,7 @@ This is an early version. It can:
 - Save drawings back as `.DC` files (Save, Save As). An unchanged drawing is written back byte for byte, so nothing in old files is lost.
 - Zoom and pan the way DeltaCad does: View All, Zoom In/Out, View Box, Center on Point, Previous, Set View Scale, bookmarks, mouse wheel and middle-click, scroll bars, Ctrl/Shift+arrow keys.
 - Show up to nine drawings in windows that maximize, tile and cascade.
-- Draw: points; lines (two point, continued, horizontal, vertical, angled, perpendicular, parallel); circles (center-radius, box, three point, two point, parallel); arcs (center, three point, two point); ellipses; rectangles, parallelograms, triangles, multi-sided shapes and polygons; splines; single line text. Each command follows DeltaCad's input loop: click, type X,Y or a number on the Data Entry Line (feet and inches, fractions and expressions work), Enter or right click for the default, F2 for offsets, Esc to back out.
+- Draw: points; lines (two point, continued, horizontal, vertical, angled, perpendicular, parallel); circles (center-radius, box, three point, two point, parallel); arcs (center, three point, two point); ellipses; rectangles, parallelograms, triangles, multi-sided shapes and polygons; splines; single line, multi-line (wrapped to a margin), curved, spline and parallel spline text, with the Text tab's insertion point and justification (Xyz), angle and spacing (More) and Reset buttons. Each command follows DeltaCad's input loop: click, type X,Y or a number on the Data Entry Line (feet and inches, fractions and expressions work), Enter or right click for the default, F2 for offsets, Esc to back out.
 - Dimension: horizontal, vertical, angled, angled with angled extension lines, text pointer arrow, diameter, radius, angle, point-to-point, X,Y coordinate, arc length, length and area, using the Dimension tab's precision (decimal, fractions or feet and inches) and arrow direction. They are stored exactly as DeltaCad stores them, so the original program opens them.
 - Snap to the nearest object point, to the grid or not at all, with the one-shot center and midpoint snaps.
 - Select by clicking, by box or by polygon (Ctrl+click toggles), then move or copy, rotate (including `angle,count` copies), scale, mirror, erase, nudge with the arrow keys, cut, copy and paste. Erase single objects and change the z-order from the Edit tab.
@@ -22,7 +22,7 @@ This is an early version. It can:
 - File > Symbols: browse DeltaCad's own symbol libraries (`.SYM`) by file, section and name with a preview, then place the symbol like a paste.
 - Undo and redo every change.
 
-Commands that are not built yet are shown greyed out in the menus. Multi-line and curved text, the Layer, Grid and Options dialogs, printing and DXF/DWG are next.
+Commands that are not built yet are shown greyed out in the menus. The Layer, Grid and Options dialogs, printing and DXF/DWG are next.
 
 In Chrome and Edge, Save writes straight back to the file you opened. Other browsers download the saved drawing instead.
 

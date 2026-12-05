@@ -205,19 +205,13 @@ export async function editObject(host: ToolHost, index: number): Promise<void> {
           setNum(d, 1209, e.height);
           setNum(d, 1210, e.angle);
           d.setText(1601, e.text.text.replace(/\r\n/g, '\n'));
+          setNum(d, 1211, e.charSpacing);
+          setNum(d, 1212, e.lineSpacing);
+          d.textFlags = e.textFlags;
           d.setChecked(3802, true);
-          for (const id of [1229, 1211, 1212, 1602, 1803, 1808, 3801, 3802]) d.hide(id);
-          d.root.querySelectorAll('.res-static').forEach((s) => {
-            if (/^(Width|Extra Inter|Mirror)/.test(s.textContent ?? '')) (s as HTMLElement).style.display = 'none';
-          });
-          // Ctrl+Enter starts a new line, as the dialog says.
-          d.el<HTMLTextAreaElement>(1601).addEventListener('keydown', (ev) => {
-            if (ev.key === 'Enter' && ev.ctrlKey) {
-              ev.preventDefault();
-              const t = ev.target as HTMLTextAreaElement;
-              t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end');
-            }
-          });
+          for (const id of [1229, 1602, 1803, 1808, 3801, 3802]) d.hide(id);
+          hideLabels(d, /^(Width|Mirror)/);
+          ctrlEnterNewLine(d);
         },
         (d) => {
           const text = d.text(1601);
@@ -227,8 +221,105 @@ export async function editObject(host: ToolHost, index: number): Promise<void> {
           const { index: fi, fonts } = fontIndexFor(d0.header.fonts, f);
           pendingFonts = fonts;
           const at = getPt(d, 1401, 1402);
-          const made = makeText(d0, { color: 0, lineType: 0, lineWeight: 0, layer: e.layer }, at, { text, height: num(d, 1209), angle: num(d, 1210), font: f }, fi);
-          return c.apply({ ...made, color: e.color, textFlags: e.textFlags, charSpacing: e.charSpacing, lineSpacing: e.lineSpacing, flags: e.flags });
+          const flags = (e.textFlags & ~0x7e) | (d.textFlags & 0x7e);
+          const made = makeText(
+            d0,
+            { color: 0, lineType: 0, lineWeight: 0, layer: e.layer },
+            at,
+            { text, height: num(d, 1209), angle: num(d, 1210), font: f, flags, charSpacing: num(d, 1211), lineSpacing: num(d, 1212) },
+            fi,
+          );
+          return c.apply({ ...made, color: e.color, flags: e.flags });
+        },
+      );
+      break;
+    }
+    case EntityType.CText:
+    case EntityType.SpText: {
+      let c: Common;
+      const curved = e.type === EntityType.CText;
+      const font = d0.header.fonts[e.i1];
+      const faces = [...new Set(['Arial', 'Times New Roman', 'Courier New', 'Verdana', ...d0.header.fonts.map((f) => f.face.text)])];
+      const styles = ['Regular', 'Italic', 'Bold', 'Bold Italic'];
+      let pts = e.type === EntityType.SpText ? e.points.map((p) => ({ ...p })) : [];
+      const fillPts = (d: ResDialog) => {
+        const sel = Math.max(0, d.selected(1801));
+        d.options(1801, pts.map((p) => `${fmt(p.x)}, ${fmt(p.y)}`), sel);
+        d.setText(1807, String(pts.length));
+      };
+      await run(
+        curved ? '6200' : '7400',
+        (d) => {
+          c = new Common(d, d0, e);
+          const face = font?.face.text ?? 'Arial';
+          d.options(1205, faces, faces.indexOf(face));
+          const bold = (font?.logfont[4] ?? 400) >= 600;
+          d.options(1208, styles, (bold ? 2 : 0) + (font?.logfont[5] ? 1 : 0));
+          d.setText(1601, e.text.text);
+          if (e.type === EntityType.CText) {
+            setPt(d, 1401, 1402, { x: e.geom[0], y: e.geom[1] });
+            setNum(d, 1211, e.geom[2]);
+            setNum(d, 6201, e.geom[3]);
+            setNum(d, 1210, e.geom[4]);
+            setNum(d, 1209, e.geom[5]);
+            d.textFlags = e.i3;
+          } else {
+            setNum(d, 1211, e.geom[0]);
+            setNum(d, 1209, e.geom[1]);
+            d.textFlags = e.i2;
+            fillPts(d);
+            d.setText(1309, `Spline Length = ${fmt(objectLength(e, host))}`);
+          }
+          for (const id of [1602, 1803, 1808, 3801, 3802]) if (d.has(id)) d.hide(id);
+          hideLabels(d, /^Mirror/);
+          // Justification is for multi-line text only.
+          d.hide(1228);
+        },
+        (d) => {
+          const text = d.text(1601).replace(/\r?\n/g, ' ');
+          if (!text) throw new Error('The text cannot be empty.');
+          const st = d.selected(1208);
+          const f = { face: d.text(1205) ? faces[d.selected(1205)] : 'Arial', bold: st >= 2, italic: st % 2 === 1 };
+          const { index: fi, fonts } = fontIndexFor(d0.header.fonts, f);
+          pendingFonts = fonts;
+          const height = num(d, 1209);
+          if (!(height > 0)) throw new Error('The height must be greater than zero.');
+          const str = { text, raw: text + '\0' };
+          if (e.type === EntityType.CText) {
+            const r = num(d, 6201);
+            if (!r) throw new Error('The radius cannot be zero.');
+            const at = getPt(d, 1401, 1402);
+            const flags = (e.i3 & ~0x1e) | (d.textFlags & 0x1e);
+            return withBounds(d0, c.apply({ ...e, i1: fi, i3: flags, geom: [at.x, at.y, num(d, 1211), r, num(d, 1210), height], text: str, rectRaw: undefined }));
+          }
+          if (pts.length < 4) throw new Error('A spline needs at least four points.');
+          const flags = (e.i2 & ~0x1e) | (d.textFlags & 0x1e);
+          return withBounds(d0, c.apply({ ...e, i1: fi, i2: flags, geom: [num(d, 1211), height], points: pts, text: str, rectRaw: undefined }));
+        },
+        (id, d) => {
+          if (curved) return true;
+          const i = d.selected(1801);
+          if (id === 1806 && i >= 0 && pts.length > 4) {
+            pts = pts.filter((_, k) => k !== i);
+            fillPts(d);
+          } else if ((id === 1805 || id === 1804) && i >= 0) {
+            void openResDialog(
+              '1900',
+              (p) => setPt(p, 1401, 1402, pts[i]),
+              undefined,
+              (p) => {
+                try {
+                  const q = getPt(p, 1401, 1402);
+                  if (id === 1805) pts[i] = q;
+                  else pts.splice(i + 1, 0, q);
+                  fillPts(d);
+                } catch (err) {
+                  return fail(err);
+                }
+              },
+            );
+          }
+          return true;
         },
       );
       break;
@@ -408,6 +499,23 @@ export async function editObject(host: ToolHost, index: number): Promise<void> {
     ents.splice(index, 1, ...parts);
     commitEdit(doc, ents);
   }
+}
+
+function hideLabels(d: ResDialog, re: RegExp): void {
+  d.root.querySelectorAll('.res-static').forEach((s) => {
+    if (re.test(s.textContent ?? '')) (s as HTMLElement).style.display = 'none';
+  });
+}
+
+/** Ctrl+Enter starts a new line in the text box, as the dialogs say. */
+function ctrlEnterNewLine(d: ResDialog): void {
+  d.el<HTMLTextAreaElement>(1601).addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.ctrlKey) {
+      ev.preventDefault();
+      const t = ev.target as HTMLTextAreaElement;
+      t.setRangeText('\n', t.selectionStart, t.selectionEnd, 'end');
+    }
+  });
 }
 
 let pendingFonts: DcDrawing['header']['fonts'] | undefined;

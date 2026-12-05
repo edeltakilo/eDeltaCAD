@@ -2,8 +2,8 @@
  * Canvas 2D renderer for drawing primitives.
  */
 import type { DcColor, DcDrawing } from '../format/types';
-import type { Primitive, Pt, Style } from './geometry';
-import { LineType } from './geometry';
+import type { PathTextPrimitive, Primitive, Pt, Style } from './geometry';
+import { LineType, layoutPathText, setTextMeasure } from './geometry';
 import type { Viewport } from './viewport';
 
 /**
@@ -155,6 +155,7 @@ export function measureTextWidth(text: string, font: FontInfo | undefined, cellH
 }
 
 const measureCache = new Map<string, number>();
+setTextMeasure(measureTextWidth);
 
 export class Renderer {
   constructor(
@@ -241,6 +242,9 @@ export class Renderer {
       case 'text':
         this.text(p, color, opts);
         break;
+      case 'pathText':
+        this.pathText(p, color);
+        break;
     }
   }
 
@@ -326,6 +330,31 @@ export class Renderer {
       const y = -boxH / 2 + (i + 0.5) * lineH;
       ctx.fillText(line, x, y);
     });
+    ctx.restore();
+  }
+
+  private pathText(p: PathTextPrimitive, color: string): void {
+    const { ctx, view } = this;
+    const cellPx = p.cell * view.pxPerUnit;
+    if (cellPx < 0.75) return;
+    const em = cellPx * EM_PER_CELL;
+    ctx.save();
+    ctx.font = cssFont(p.font, em);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    // Where the baseline sits below the path, in pixels, for each vertical anchor.
+    const descent = 0.21 * cellPx;
+    const down = [cellPx - descent, cellPx / 2 - descent, 0, -descent][p.vAnchor] ?? 0;
+    ctx.textBaseline = 'alphabetic';
+    for (const g of layoutPathText(p)) {
+      if (g.ch === ' ') continue;
+      const s = view.toScreen(g.at);
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(-g.angle);
+      ctx.fillText(g.ch, 0, down);
+      ctx.restore();
+    }
     ctx.restore();
   }
 

@@ -853,3 +853,53 @@ button {
   padding: 0 2px;
   margin-left: 6px;
 }
+
+/* Text insertion point picker (dialog control 1213) and justification buttons (1228). */
+.res-insertion {
+  position: absolute;
+  border: 1px solid #808080;
+  background: #fff;
+}
+.res-ins-sample {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 20px Arial, sans-serif;
+  color: #808080;
+  pointer-events: none;
+}
+.res-ins-cell {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #000;
+  background: #fff;
+  z-index: 1;
+}
+.res-ins-cell.on { background: #000; }
+.res-justify {
+  position: absolute;
+  display: flex;
+  gap: 2px;
+}
+.res-just-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 4px;
+  border: 1px solid;
+  border-color: #fff #404040 #404040 #fff;
+  background: #c0c0c0;
+}
+.res-just-btn.on { border-color: #404040 #fff #fff #404040; background: #d8d8d8; }
+.res-just-btn span { display: block; height: 1px; background: #000; }
+.res-just-btn span:nth-child(2) { width: 60%; }
+.res-just-btn.j1 span:nth-child(2) { align-self: center; }
+.res-just-btn.j2 span:nth-child(2) { align-self: flex-end; }
+.res-just-btn.j3 span:nth-child(2) { width: 100%; }

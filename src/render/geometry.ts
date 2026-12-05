@@ -68,7 +68,135 @@ export type PrimitiveShape =
       align: number;
     }
   | { kind: 'point'; p: Pt; style: Style }
-  | { kind: 'arrow'; tip: Pt; from: Pt; style: Style };
+  | { kind: 'arrow'; tip: Pt; from: Pt; style: Style }
+  | PathTextPrimitive;
+
+/** Text laid along a path (curved text and spline text). */
+export interface PathTextPrimitive {
+  kind: 'pathText';
+  text: string;
+  /** World polyline the text follows; glyphs stand on its left side. */
+  path: Pt[];
+  /** Where the insertion point sits along the path, 0 to 1. */
+  anchor: number;
+  /** -1 text starts at the anchor, 0 centred on it, 1 ends at it. */
+  align: number;
+  /** 0 path at the top of the text, 1 centre, 2 baseline, 3 bottom. */
+  vAnchor: number;
+  /** Text cell height in world units. */
+  cell: number;
+  /** Extra space between characters, world units. */
+  spacing: number;
+  font: TextFont;
+  style: Style;
+}
+
+export interface TextFont {
+  face: string;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** Width of `text` in world units for a cell height; the renderer installs a canvas-based one. */
+type Measure = (text: string, font: TextFont, cell: number) => number;
+let measureText: Measure = (t, _f, cell) => t.length * 0.5 * cell;
+export function setTextMeasure(m: Measure): void {
+  measureText = m;
+}
+
+export interface Glyph {
+  ch: string;
+  /** Point on the path under the glyph's centre, world units. */
+  at: Pt;
+  /** Direction of the path there, radians counter-clockwise. */
+  angle: number;
+  width: number;
+}
+
+/** Place each character of a path text along its path. */
+export function layoutPathText(p: PathTextPrimitive): Glyph[] {
+  const pts = p.path;
+  if (pts.length < 2) return [];
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const L = cum[cum.length - 1];
+  if (!(L > 0)) return [];
+  const chars = [...p.text.replace(/\r?\n/g, ' ')];
+  const widths = chars.map((c) => measureText(c, p.font, p.cell));
+  const total = widths.reduce((a, b) => a + b, 0) + p.spacing * Math.max(0, chars.length - 1);
+  let s = p.anchor * L - (p.align < 0 ? 0 : p.align > 0 ? total : total / 2);
+  const at = (d: number): { pt: Pt; angle: number } => {
+    // Past the ends, carry on along the end segments.
+    let i = 1;
+    while (i < pts.length - 1 && cum[i] < d) i++;
+    const a = pts[i - 1];
+    const b = pts[i];
+    const seg = cum[i] - cum[i - 1] || 1;
+    const t = (d - cum[i - 1]) / seg;
+    return { pt: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+  };
+  const out: Glyph[] = [];
+  chars.forEach((ch, i) => {
+    const w = widths[i];
+    const { pt, angle } = at(s + w / 2);
+    out.push({ ch, at: pt, angle, width: w });
+    s += w + p.spacing;
+  });
+  return out;
+}
+
+/** Each glyph's cell as a four-corner box, world units. */
+export function pathTextBoxes(p: PathTextPrimitive): Pt[][] {
+  const [lo, hi] = glyphSpan(p.vAnchor).map((k) => k * p.cell);
+  return layoutPathText(p).map((g) => {
+    const c = Math.cos(g.angle);
+    const s = Math.sin(g.angle);
+    const hw = g.width / 2;
+    return [
+      [-hw, lo],
+      [hw, lo],
+      [hw, hi],
+      [-hw, hi],
+    ].map(([dx, dy]) => ({ x: g.at.x + dx * c - dy * s, y: g.at.y + dx * s + dy * c }));
+  });
+}
+
+/** How far a glyph cell reaches below and above the path, in cells, for each vertical anchor. */
+export function glyphSpan(vAnchor: number): [number, number] {
+  const descent = 0.21;
+  return vAnchor === 0 ? [-1, 0] : vAnchor === 1 ? [-0.5, 0.5] : vAnchor === 2 ? [-descent, 1 - descent] : [0, 1];
+}
+
+/** Path text vertical anchor from the stored text flags (bits 3-4). */
+export function textVAnchor(flags: number): number {
+  return (flags >> 3) & 3;
+}
+
+/** Horizontal insertion point from the stored flags (bits 1-2): -1 left, 0 centre, 1 right. */
+export function textHAnchor(flags: number): number {
+  const h = flags & 6;
+  return h === 2 ? 0 : h === 4 ? 1 : -1;
+}
+
+/**
+ * The circle a curved text follows. The insertion point is on the circle, at the top
+ * when the angle is 0; a negative radius puts the centre above, so the text curves the other way.
+ */
+export function curvedTextPath(at: Pt, radius: number, angleDeg: number, steps = 192): Pt[] {
+  const a = angleDeg * DEG;
+  const up = { x: -Math.sin(a), y: Math.cos(a) };
+  const c = { x: at.x - radius * up.x, y: at.y - radius * up.y };
+  const R = Math.abs(radius);
+  if (!(R > 0)) return [];
+  const th0 = a + Math.PI / 2;
+  const out: Pt[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const sArc = -Math.PI * R + (2 * Math.PI * R * k) / steps;
+    const th = th0 - sArc / radius;
+    out.push({ x: c.x + radius * Math.cos(th), y: c.y + radius * Math.sin(th) });
+  }
+  return out;
+}
 
 /** Line type codes (Line type drop-down order). */
 export const LineType = {
@@ -186,10 +314,17 @@ function openPath(pts: Pt[], style: Style, out: Primitive[]): void {
   out.push({ kind: 'stroke', pts, closed: false, style, arrows });
 }
 
-/** Text horizontal alignment from the stored flags. */
+/** How the lines of a text line up (justification, bits 5-6): -1 left, 0 centre, 1 right. */
 function textAlign(flags: number): number {
-  const h = flags & 6;
-  return h === 2 ? 0 : h === 4 ? 1 : -1;
+  const j = (flags >> 5) & 3;
+  return j === 1 ? 0 : j === 2 ? 1 : -1;
+}
+
+/** Face and style of font table entry `i`. */
+export function fontOf(d: DcDrawing, i: number): TextFont {
+  const f = d.header.fonts[i] ?? d.header.fonts[0];
+  if (!f) return { face: 'Arial', bold: false, italic: false };
+  return { face: f.face.text || 'Arial', bold: (f.logfont[4] ?? 400) >= 600, italic: !!f.logfont[5] };
 }
 
 export interface DimensionGeometry {
@@ -447,16 +582,31 @@ export function entityPrimitives(
     case EntityType.Spline:
       if (e.points.length >= 4) openPath(bezierPoints(e.points).map(P), style, out);
       break;
-    case EntityType.Text:
     case EntityType.CText: {
+      const g = e.geom;
+      out.push({
+        kind: 'pathText',
+        text: e.text.text,
+        path: curvedTextPath({ x: g[0], y: g[1] }, g[3], g[4]).map(P),
+        anchor: 0.5,
+        align: textHAnchor(e.i3),
+        vAnchor: textVAnchor(e.i3),
+        cell: g[5] * PT_TO_INCH * ctx.scale * scaleOf(t),
+        spacing: g[2] * scaleOf(t),
+        font: fontOf(ctx.drawing, e.i1),
+        style,
+      });
+      break;
+    }
+    case EntityType.Text: {
       const text = e.text.text;
       const lines = text.split(/\r?\n/);
-      const angleDeg = e.type === EntityType.Text ? e.angle : e.geom[4];
+      const angleDeg = e.angle;
       const a = angleDeg * DEG;
       const W0 = Math.abs(r.x2 - r.x1);
       const H0 = Math.abs(r.y1 - r.y2);
       // The stored rect bounds the rotated text box; recover the box size.
-      let w = e.type === EntityType.Text ? e.width : W0;
+      let w = e.width;
       let h = H0;
       const cs = Math.abs(Math.cos(a));
       const sn = Math.abs(Math.sin(a));
@@ -478,8 +628,7 @@ export function entityPrimitives(
         w = W0;
       }
       if (!(h > 0)) {
-        const pts = e.type === EntityType.Text ? e.height : e.geom[5];
-        h = pts * PT_TO_INCH * ctx.scale * lines.length;
+        h = e.height * PT_TO_INCH * ctx.scale * lines.length;
       }
       const s = scaleOf(t);
       const rot = Math.atan2(t.b, t.a);
@@ -492,23 +641,23 @@ export function entityPrimitives(
         angle: a + rot,
         style,
         fontIndex: e.i1,
-        align: e.type === EntityType.Text ? textAlign(e.textFlags) : -1,
+        align: textAlign(e.textFlags),
       });
       break;
     }
     case EntityType.SpText: {
-      // Text along a spline: draw the guide curve's text at its bounding box for now.
-      const lines = [e.text.text];
+      if (e.points.length < 4) break;
       out.push({
-        kind: 'text',
-        lines,
-        center: P({ x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }),
-        width: Math.abs(r.x2 - r.x1) * scaleOf(t),
-        height: Math.abs(r.y1 - r.y2) * scaleOf(t),
-        angle: Math.atan2(t.b, t.a),
+        kind: 'pathText',
+        text: e.text.text,
+        path: bezierPoints(e.points).map(P),
+        anchor: (textHAnchor(e.i2) + 1) / 2,
+        align: textHAnchor(e.i2),
+        vAnchor: textVAnchor(e.i2),
+        cell: e.geom[1] * PT_TO_INCH * ctx.scale * scaleOf(t),
+        spacing: e.geom[0] * scaleOf(t),
+        font: fontOf(ctx.drawing, e.i1),
         style,
-        fontIndex: e.i1,
-        align: 0,
       });
       break;
     }
@@ -615,6 +764,9 @@ export function primitiveBounds(prims: Primitive[]): Bounds | null {
         }
         break;
       }
+      case 'pathText':
+        for (const box of pathTextBoxes(p)) box.forEach(add);
+        break;
     }
   }
   return minX <= maxX ? { minX, minY, maxX, maxY } : null;

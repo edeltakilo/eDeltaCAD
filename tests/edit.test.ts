@@ -208,7 +208,7 @@ function fakeHost(doc: DrawingDocument): ToolHost & { messages: string[] } {
     win: undefined as never,
     messages: [],
     props: () => props,
-    textSettings: () => ({ font: { face: 'Arial', bold: false, italic: false }, height: 12, angle: 0 }),
+    textSettings: () => ({ font: { face: 'Arial', bold: false, italic: false }, height: 12, angle: 0, flags: 16, charSpacing: 0, lineSpacing: 0 }),
     dimSettings: () => ({
       precision: 2,
       arrowsIn: true,
@@ -554,5 +554,81 @@ describe('groups and symbols', () => {
     const doors = new Uint8Array(readFileSync('public/symbols/DOORS.SYM'));
     const dl = readSymbolIndex(doors);
     expect(readSymbol(doors, dl.entries[0]).entities.length).toBeGreaterThan(0);
+  });
+});
+
+describe('text', () => {
+  const at = { x: 1, y: 2 };
+
+  it('wraps multi-line text to the width and stores the margin as the width', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const h = fakeHost(doc);
+    const t = new Draw.MultiTextTool(h);
+    t.point!(at);
+    expect(t.number!(1)).toBe(true);
+    t.text!('Now is the time for all good men to come to the aid of their country');
+    const e = doc.drawing.entities[doc.drawing.entities.length - 1];
+    expect(e.type).toBe(EntityType.Text);
+    if (e.type !== EntityType.Text) return;
+    expect(e.width).toBe(1);
+    expect(e.i2).toBeGreaterThan(2);
+    expect(e.text.text.split('\r\n').length).toBe(e.i2);
+  });
+
+  it('places the text box from the insertion point flags', () => {
+    const d = load('DEFAULT.DC');
+    const font = { face: 'Arial', bold: false, italic: false };
+    const left = makeText(d, props, at, { text: 'Hello', height: 12, angle: 0, font, flags: 16 }, 0);
+    const centre = makeText(d, props, at, { text: 'Hello', height: 12, angle: 0, font, flags: 2 | 8 }, 0);
+    expect(left.rect.x1).toBeCloseTo(at.x, 6);
+    expect((centre.rect.x1 + centre.rect.x2) / 2).toBeCloseTo(at.x, 6);
+    expect((centre.rect.y1 + centre.rect.y2) / 2).toBeCloseTo(at.y, 6);
+  });
+
+  it('curved text follows its circle and survives save and reopen', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const h = fakeHost(doc);
+    const t = new Draw.CurvedTextTool(h);
+    t.point!(at);
+    t.point!({ x: 1, y: 0 }); // centre 2 below: radius 2, angle 0
+    t.text!('DeltaCad');
+    const e = doc.drawing.entities[doc.drawing.entities.length - 1];
+    expect(e.type).toBe(EntityType.CText);
+    if (e.type !== EntityType.CText) return;
+    expect(e.geom[3]).toBeCloseTo(2, 9);
+    expect(e.geom[4]).toBeCloseTo(0, 9);
+    const prims = entityPrimitives(e, buildContext(doc.drawing));
+    expect(prims[0].kind).toBe('pathText');
+    // Every point of the path is on the circle around (1, 0).
+    if (prims[0].kind === 'pathText') for (const p of prims[0].path) expect(Math.hypot(p.x - 1, p.y)).toBeCloseTo(2, 6);
+    const again = readDrawing(writeDrawing(doc.drawing));
+    const r = again.entities[again.entities.length - 1];
+    expect(r.type === EntityType.CText && r.geom[3]).toBeCloseTo(2, 4);
+    expect(r.type === EntityType.CText && r.text.text).toBe('DeltaCad');
+  });
+
+  it('spline text and parallel spline text', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const h = fakeHost(doc);
+    const t = new Draw.SplineTextTool(h);
+    for (const p of [{ x: -1, y: 0.5 }, { x: 0, y: 0 }, { x: 0.5, y: 0.5 }, { x: 1.5, y: 0 }]) t.point!(p);
+    t.enter!();
+    expect(t.takesText!()).toBe(true);
+    t.text!('Worlds Easiest CAD Program');
+    const n = doc.drawing.entities.length;
+    const e = doc.drawing.entities[n - 1];
+    expect(e.type).toBe(EntityType.SpText);
+    if (e.type !== EntityType.SpText) return;
+    expect(e.points.length).toBe(10);
+    const p = new Draw.ParallelSplineTextTool(h);
+    p.object!(n - 1);
+    expect(p.number!(0.25)).toBe(true);
+    p.text!('Second line');
+    const q = doc.drawing.entities[n];
+    expect(q.type).toBe(EntityType.SpText);
+    if (q.type !== EntityType.SpText) return;
+    expect(Math.hypot(q.points[0].x - e.points[0].x, q.points[0].y - e.points[0].y)).toBeCloseTo(0.25, 6);
+    const again = readDrawing(writeDrawing(doc.drawing));
+    expect(again.entities.filter((x) => x.type === EntityType.SpText).length).toBe(2);
   });
 });
