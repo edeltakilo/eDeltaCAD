@@ -143,6 +143,8 @@ export class App implements DrawingWindowHost, ToolHost {
   private cursor: Pt | null = null;
   private snapped = false;
   private hover: number | null = null;
+  /** Shift held: lines lock to 0, 90, 180 and 270 degrees. */
+  private shift = false;
   private clipboard: Clipboard | null = null;
   basePoint: Pt | null = null;
   lastPoint: Pt | null = null;
@@ -736,6 +738,13 @@ export class App implements DrawingWindowHost, ToolHost {
     return best ? { p: { ...best }, snapped: true } : { p: raw, snapped: false };
   }
 
+  /** With Shift held, keep the point level with or plumb to the tool's last point. */
+  private orthoLock(p: Pt): Pt {
+    const a = this.shift ? this.tool?.anchor?.() : null;
+    if (!a) return p;
+    return Math.abs(p.x - a.x) >= Math.abs(p.y - a.y) ? { x: p.x, y: a.y } : { x: a.x, y: p.y };
+  }
+
   // ---- Toolbar ----
 
   private runButton(tab: ToolbarTab, id: number): void {
@@ -949,6 +958,15 @@ export class App implements DrawingWindowHost, ToolHost {
 
   private attachKeyboard(): void {
     const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' && this.shift !== (e.type === 'keydown')) {
+        // Pressing or releasing Shift re-aims the rubber band straight away.
+        this.shift = e.type === 'keydown';
+        const w = this.active;
+        if (w && this.mouse) {
+          this.updateCursor(w, this.mouse);
+          w.render();
+        }
+      }
       if (document.querySelector('.modal-overlay')) return;
       if (this.menubar.handleKey(e)) {
         e.preventDefault();
@@ -1136,12 +1154,14 @@ export class App implements DrawingWindowHost, ToolHost {
       this.snapped = false;
     } else {
       const s = this.snapPoint(w, raw, false);
-      this.cursor = s.p;
-      this.snapped = s.snapped && this.snap === 'nearest';
+      const locked = this.orthoLock(s.p);
+      this.cursor = locked;
+      this.snapped = s.snapped && this.snap === 'nearest' && locked === s.p;
     }
   }
 
-  mouseMoved(w: DrawingWindow, p: Pt | null): void {
+  mouseMoved(w: DrawingWindow, p: Pt | null, e?: MouseEvent): void {
+    if (e) this.shift = e.shiftKey;
     this.mouse = p;
     const before = this.hover;
     this.updateCursor(w, p);
@@ -1157,11 +1177,12 @@ export class App implements DrawingWindowHost, ToolHost {
     const t = this.tool;
     if (!t || w !== this.active) return;
     const mods: Modifiers = { ctrl: e.ctrlKey, shift: e.shiftKey };
+    this.shift = e.shiftKey;
     const hit = this.pick(w, raw);
     if (hit !== null && t.object) {
       t.object(hit, raw, mods);
     } else if (t.point) {
-      const { p } = this.snapPoint(w, raw, true);
+      const p = this.orthoLock(this.snapPoint(w, raw, true).p);
       this.lastPoint = p;
       t.point(p, mods);
     }

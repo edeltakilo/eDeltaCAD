@@ -104,6 +104,29 @@ abstract class StepTool implements Tool {
   protected rubber(_cursor: Pt): DcEntity[] {
     return [];
   }
+
+  /**
+   * A typed length: the next point is that far from the last one, in the
+   * direction the cursor points (straight right if the cursor gives no direction).
+   */
+  protected pointAtLength(v: number): Pt | null {
+    const a = this.anchor();
+    if (!a) return null;
+    const c = this.cursor;
+    const d = c ? dist(a, c) : 0;
+    const u = c && d > 1e-12 ? { x: (c.x - a.x) / d, y: (c.y - a.y) / d } : { x: 1, y: 0 };
+    return { x: a.x + u.x * v, y: a.y + u.y * v };
+  }
+
+  /** Steps after the first take a typed length toward the cursor. */
+  protected lengthNumber(v: number): boolean {
+    if (!this.pts.length) return false;
+    const p = this.pointAtLength(v);
+    if (!p) return false;
+    this.host.lastPoint = p;
+    this.point(p);
+    return true;
+  }
 }
 
 // ---- Points ----
@@ -155,8 +178,12 @@ export class LineTool extends StepTool {
   prompt(): string {
     if (!this.pts.length) return 'Select first point or enter X,Y';
     return this.lastOffset
-      ? `Select second point, enter X,Y, or press ENTER for ${fmtPt(this.lastOffset)}`
-      : 'Select second point or enter X,Y';
+      ? `Select second point, enter length or X,Y, or press ENTER for ${fmtPt(this.lastOffset)}`
+      : 'Select second point, or enter length or X,Y';
+  }
+
+  number(v: number): boolean {
+    return this.lengthNumber(v);
   }
 
   protected step(): void {
@@ -183,7 +210,11 @@ export class ContinuedLineTool extends StepTool {
   }
 
   prompt(): string {
-    return this.pts.length ? 'Select next point, enter X,Y, or press ENTER to finish' : 'Select first point or enter X,Y';
+    return this.pts.length ? 'Select next point, enter length or X,Y, or press ENTER to finish' : 'Select first point or enter X,Y';
+  }
+
+  number(v: number): boolean {
+    return this.lengthNumber(v);
   }
 
   protected step(): void {
@@ -974,7 +1005,11 @@ export class PolyPointTool extends StepTool {
   prompt(): string {
     if (!this.pts.length) return 'Select first point or enter X,Y';
     const done = this.kind === 'polygon' ? 'close the polygon' : 'finish';
-    return `Select next point, enter X,Y, or press ENTER to ${done}`;
+    return `Select next point, enter length or X,Y, or press ENTER to ${done}`;
+  }
+
+  number(v: number): boolean {
+    return this.lengthNumber(v);
   }
 
   private make(pts: Pt[]): DcEntity | null {

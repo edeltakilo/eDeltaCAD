@@ -228,6 +228,21 @@ describe('tools', () => {
     expect(doc.modified).toBe(true);
   });
 
+  it('Line takes a typed length (feet, inches, fractions) toward the cursor', () => {
+    const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
+    const t = new Draw.LineTool(fakeHost(doc));
+    t.point({ x: 1, y: 1 });
+    t.preview({ x: 1, y: -5 }); // cursor straight below
+    expect(t.number(evaluateNumber(`2' 6 1/2"`))).toBe(true);
+    expect(lineEndpoints(doc.drawing.entities[0])).toEqual([{ x: 1, y: 1 }, { x: 1, y: 1 - 30.5 }].sort((p, q) => p.x - q.x || q.y - p.y));
+    t.point({ x: 0, y: 0 });
+    t.preview({ x: 3, y: 4 });
+    t.number(10);
+    const [a, b] = lineEndpoints(doc.drawing.entities[1]);
+    close(a, { x: 0, y: 0 });
+    close(b, { x: 6, y: 8 });
+  });
+
   it('Circle takes a typed radius; undo and redo swap the drawing back and forth', () => {
     const doc = new DrawingDocument(load('DEFAULT.DC'), 'Sheet1', false);
     const t = new Draw.CircleTool(fakeHost(doc));
