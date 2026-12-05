@@ -176,6 +176,7 @@ export function openResDialog(
           prevKind = kind;
           continue;
         }
+        case 'CheckBox':
         case 'AutoCheckBox': {
           const input = h('input', { type: 'checkbox' });
           el = h('label', { class: 'res-check' }, input, strip(text));

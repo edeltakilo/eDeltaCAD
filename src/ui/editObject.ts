@@ -13,8 +13,9 @@ import { DIM_NO_EXT_A, DIM_NO_EXT_B, DimType, dimensionGeometry, lineEndpoints, 
 import { objectArea, objectLength } from '../tools/dim';
 import { circleOf } from '../tools/draw';
 import { withEnds } from '../tools/modify';
+import { ungroupInsert } from '../tools/select';
 import { fmt, type CopiedProps, type ToolHost } from '../tools/tool';
-import { messageBox } from './dialogs';
+import { confirmBox, messageBox } from './dialogs';
 import { evaluateNumber } from './entry';
 import { openResDialog, type ResDialog } from './resDialog';
 import { DIM_PRECISIONS, LINE_TYPES, LINE_WEIGHTS } from './toolbarData';
@@ -354,6 +355,49 @@ export async function editObject(host: ToolHost, index: number): Promise<void> {
       );
       break;
     }
+    case EntityType.Insert: {
+      const g = d0.groups.find((x) => x.id === e.group);
+      let c: Common;
+      let ungroup = false;
+      let newName: string | null = null;
+      await run(
+        '3800',
+        (d) => {
+          c = new Common(d, d0, e);
+          setPt(d, 1401, 1402, { x: e.x, y: e.y });
+          d.setText(3803, g?.name.text ?? '');
+          setNum(d, 3804, e.scale);
+          setNum(d, 1310, e.angle);
+          for (const id of [3801, 3802, 3805, 10062]) d.hide(id);
+          d.root.querySelectorAll('.res-static').forEach((s) => {
+            if (s.textContent === 'Mirror') (s as HTMLElement).style.display = 'none';
+          });
+        },
+        (d) => {
+          const at = getPt(d, 1401, 1402);
+          const scale = num(d, 3804);
+          if (!(scale > 0)) throw new Error('The scale must be greater than zero.');
+          const name = d.text(3803).trim();
+          if (g && name && name !== g.name.text) {
+            if (d0.groups.some((x) => x !== g && x.name.text.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a group named ${name}.`);
+            newName = name;
+          }
+          if (ungroup) return ungroupInsert(d0, e);
+          return withBounds(d0, { ...c.apply(e), x: at.x, y: at.y, scale, angle: num(d, 1310) });
+        },
+        (id, d) => {
+          if (id !== 3806) return true;
+          void confirmBox('Are you sure you want to ungroup this object?').then((a) => {
+            if (a !== 'yes') return;
+            ungroup = true;
+            (d.el(1) as HTMLButtonElement).click();
+          });
+          return true;
+        },
+      );
+      if (newName && g) pendingGroups = d0.groups.map((x) => (x === g ? { ...x, name: { text: newName!, raw: newName! } } : x));
+      break;
+    }
     default:
       await messageBox('Editing this kind of object is not available yet.');
       return;
@@ -367,10 +411,12 @@ export async function editObject(host: ToolHost, index: number): Promise<void> {
 }
 
 let pendingFonts: DcDrawing['header']['fonts'] | undefined;
+let pendingGroups: DcDrawing['groups'] | undefined;
 
 function commitEdit(doc: DrawingDocument, ents: DcEntity[]): void {
-  doc.commit('Edit Object', ents, { fonts: pendingFonts });
+  doc.commit('Edit Object', ents, { fonts: pendingFonts, groups: pendingGroups });
   pendingFonts = undefined;
+  pendingGroups = undefined;
 }
 
 
