@@ -54,4 +54,4 @@ In a web browser a few of DeltaCad's shortcuts (Ctrl+N, Ctrl+W, Ctrl+F4) are tak
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). DeltaCad is a trademark of Midnight Software; this project is not affiliated with them.
+GNU General Public License v3 or later, see [LICENSE](LICENSE). DeltaCad is a trademark of Midnight Software; this project is not affiliated with them.

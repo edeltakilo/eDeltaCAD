@@ -459,7 +459,7 @@ export class App implements DrawingWindowHost, ToolHost {
         return;
       case Cmd.HelpLicense:
         await messageBox(
-          'eDeltaCAD is free, open source software released under the MIT licence. ' +
+          'eDeltaCAD is free, open source software released under the GNU GPL v3 or later. ' +
             'You may use, copy, change and share it. See the LICENSE file for the full text.',
           'DeltaCad License',
         );
