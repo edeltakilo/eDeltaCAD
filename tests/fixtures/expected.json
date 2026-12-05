@@ -1,0 +1,878 @@
+{
+ "BIKE.DC": {
+  "version": 700,
+  "top": 143,
+  "groups": 3,
+  "types": {
+   "1": 37,
+   "2": 10,
+   "9": 1,
+   "11": 1,
+   "16": 108
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "BRACKET.DC": {
+  "version": 700,
+  "top": 57,
+  "groups": 0,
+  "types": {
+   "1": 12,
+   "10": 7,
+   "11": 38
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "CALC.DC": {
+  "version": 700,
+  "top": 103,
+  "groups": 0,
+  "types": {
+   "1": 80,
+   "3": 2,
+   "4": 21
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial"
+  ],
+  "texts": [
+   "0.00",
+   "C",
+   "CE"
+  ],
+  "scale": 1.0
+ },
+ "CLOCK.DC": {
+  "version": 700,
+  "top": 45,
+  "groups": 0,
+  "types": {
+   "1": 24,
+   "2": 4,
+   "4": 12,
+   "9": 4,
+   "12": 1
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Times New Roman"
+  ],
+  "texts": [
+   "12",
+   "1",
+   "2"
+  ],
+  "scale": 1.0
+ },
+ "COMPASS.DC": {
+  "version": 700,
+  "top": 88,
+  "groups": 3,
+  "types": {
+   "1": 106,
+   "2": 5,
+   "9": 3,
+   "12": 1,
+   "16": 18
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "COW.DC": {
+  "version": 700,
+  "top": 140,
+  "groups": 3,
+  "types": {
+   "1": 147,
+   "3": 2,
+   "9": 6,
+   "10": 5,
+   "11": 68,
+   "12": 23,
+   "14": 2,
+   "16": 6
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 10.0
+ },
+ "CURVE.DC": {
+  "version": 700,
+  "top": 16,
+  "groups": 0,
+  "types": {
+   "0": 10,
+   "14": 6
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "DEFAULT.DC": {
+  "version": 800,
+  "top": 0,
+  "groups": 0,
+  "types": {},
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "DISK.DC": {
+  "version": 800,
+  "top": 56,
+  "groups": 0,
+  "types": {
+   "1": 27,
+   "3": 3,
+   "4": 11,
+   "9": 11,
+   "12": 4
+  },
+  "layers": [
+   "default",
+   "outline"
+  ],
+  "fonts": [
+   "Times New Roman",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "2. Start the Microsoft® Windows™ operating system",
+   "Seattle, WA",
+   "M"
+  ],
+  "scale": 1.0
+ },
+ "ENGINE.DC": {
+  "version": 700,
+  "top": 585,
+  "groups": 0,
+  "types": {
+   "1": 487,
+   "2": 7,
+   "9": 91
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "FLAG.DC": {
+  "version": 700,
+  "top": 20,
+  "groups": 2,
+  "types": {
+   "3": 9,
+   "12": 9,
+   "16": 11
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "FLOW.DC": {
+  "version": 700,
+  "top": 89,
+  "groups": 0,
+  "types": {
+   "1": 32,
+   "2": 2,
+   "3": 4,
+   "4": 18,
+   "9": 18,
+   "12": 15
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "ARITHMETIC\nOPERATION",
+   "SUBPROGRAM",
+   "DISPLAY"
+  ],
+  "scale": 1.0
+ },
+ "GEARS.DC": {
+  "version": 700,
+  "top": 136,
+  "groups": 3,
+  "types": {
+   "0": 2,
+   "1": 23,
+   "2": 40,
+   "9": 29,
+   "16": 90
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "HOUSE.DC": {
+  "version": 700,
+  "top": 423,
+  "groups": 1,
+  "types": {
+   "0": 7,
+   "1": 341,
+   "2": 5,
+   "3": 2,
+   "4": 29,
+   "5": 28,
+   "9": 40,
+   "12": 4,
+   "16": 2
+  },
+  "layers": [
+   "default",
+   "border"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "Bob",
+   "1/2/96",
+   "Bob"
+  ],
+  "scale": 96.0
+ },
+ "INVOICE.DC": {
+  "version": 700,
+  "top": 54,
+  "groups": 0,
+  "types": {
+   "0": 15,
+   "1": 19,
+   "4": 20
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "XYZ Company, Inc.",
+   "1234 Main Street",
+   "Fargo, North Dakota 12345"
+  ],
+  "scale": 1.0
+ },
+ "LOGCABIN.DC": {
+  "version": 700,
+  "top": 314,
+  "groups": 0,
+  "types": {
+   "1": 291,
+   "2": 21,
+   "4": 1,
+   "14": 1
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Times New Roman"
+  ],
+  "texts": [
+   "Log Cabin"
+  ],
+  "scale": 1.0
+ },
+ "NUTBOLT.DC": {
+  "version": 700,
+  "top": 55,
+  "groups": 1,
+  "types": {
+   "1": 42,
+   "9": 13,
+   "16": 6
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "OBJECT.DC": {
+  "version": 700,
+  "top": 49,
+  "groups": 0,
+  "types": {
+   "1": 49
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 1.0
+ },
+ "OFFICE.DC": {
+  "version": 700,
+  "top": 70,
+  "groups": 7,
+  "types": {
+   "0": 16,
+   "1": 46,
+   "2": 1,
+   "3": 4,
+   "9": 17,
+   "14": 2,
+   "16": 63
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [],
+  "texts": [],
+  "scale": 100.0
+ },
+ "PICNIC.DC": {
+  "version": 700,
+  "top": 141,
+  "groups": 0,
+  "types": {
+   "1": 62,
+   "2": 8,
+   "3": 16,
+   "4": 32,
+   "5": 14,
+   "12": 9
+  },
+  "layers": [
+   "default",
+   "border"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "SHEET",
+   "1 OF 1",
+   "SCALE"
+  ],
+  "scale": 24.0
+ },
+ "PRINTER.DC": {
+  "version": 700,
+  "top": 110,
+  "groups": 0,
+  "types": {
+   "0": 15,
+   "1": 50,
+   "2": 24,
+   "4": 21
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "XYZ Printers Inc.",
+   "XYZ Company, Inc.",
+   "1234 Main Street"
+  ],
+  "scale": 1.0
+ },
+ "SIXINCH.DC": {
+  "version": 700,
+  "top": 30,
+  "groups": 1,
+  "types": {
+   "1": 36,
+   "4": 10,
+   "16": 6
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial"
+  ],
+  "texts": [
+   "1",
+   "2",
+   "3"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_A_L.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_A_P.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_B.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_C.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_D.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 1.0
+ },
+ "SIZE_E.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 1.0
+ },
+ "TEMPLATE.DC": {
+  "version": 700,
+  "top": 26,
+  "groups": 0,
+  "types": {
+   "1": 14,
+   "4": 12
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial"
+  ],
+  "texts": [
+   "Select",
+   "Edit",
+   "Help"
+  ],
+  "scale": 1.0
+ },
+ "TRAIN.DC": {
+  "version": 700,
+  "top": 110,
+  "groups": 2,
+  "types": {
+   "1": 100,
+   "2": 8,
+   "3": 6,
+   "4": 2,
+   "9": 17,
+   "12": 4,
+   "16": 8
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Times New Roman",
+   "Times New Roman"
+  ],
+  "texts": [
+   "88",
+   "DeltaCad"
+  ],
+  "scale": 250.0
+ },
+ "VALVE.DC": {
+  "version": 701,
+  "top": 823,
+  "groups": 0,
+  "types": {
+   "1": 708,
+   "2": 2,
+   "3": 17,
+   "4": 25,
+   "5": 3,
+   "9": 46,
+   "11": 17,
+   "12": 5
+  },
+  "layers": [
+   "default",
+   "border"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "13.2",
+   "SHEET",
+   "1 OF 1"
+  ],
+  "scale": 2.0
+ },
+ "mmSIZE_A0.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A1.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A2.DC": {
+  "version": 800,
+  "top": 68,
+  "groups": 0,
+  "types": {
+   "1": 19,
+   "3": 3,
+   "4": 42,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "4",
+   "4",
+   "3"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A3.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A4_L.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A4_P.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A5.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 25.4
+ },
+ "mmSIZE_A6.DC": {
+  "version": 800,
+  "top": 44,
+  "groups": 0,
+  "types": {
+   "1": 11,
+   "3": 3,
+   "4": 26,
+   "12": 4
+  },
+  "layers": [
+   "default"
+  ],
+  "fonts": [
+   "Arial",
+   "Arial",
+   "Arial"
+  ],
+  "texts": [
+   "APPROVED",
+   "Name",
+   "1-1-2013"
+  ],
+  "scale": 25.4
+ }
+}
