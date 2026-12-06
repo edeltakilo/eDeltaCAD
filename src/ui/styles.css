@@ -950,3 +950,189 @@ button {
 .res-static.res-wrap {
   white-space: pre-wrap;
 }
+
+/* ---- Macros ---- */
+.msg-icon.question {
+  background: #0000ff;
+}
+.msg-icon.question::before {
+  content: '?';
+}
+.macro-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  cursor: progress;
+}
+.macro-running {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 1501;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 4px 6px 4px 12px;
+  background: var(--face);
+  border: 2px solid;
+  border-color: #dfdfdf var(--dark) var(--dark) #dfdfdf;
+  box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.3);
+  font: 12px var(--ui-font, sans-serif);
+}
+.macro-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.macro-choose .dlg-list {
+  width: 100%;
+  height: 180px;
+}
+.macro-choose .dlg-btn {
+  align-self: flex-start;
+}
+.tb-macros {
+  min-width: 140px;
+}
+.macro-editor {
+  position: fixed;
+  left: 80px;
+  top: 70px;
+  width: min(760px, calc(100vw - 100px));
+  height: min(560px, calc(100vh - 100px));
+  max-width: none;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  resize: both;
+  overflow: hidden;
+}
+.macro-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--shadow);
+}
+.macro-menu-item {
+  font: inherit;
+  font-size: 12px;
+  background: none;
+  border: 1px solid transparent;
+  padding: 2px 8px;
+}
+.macro-menu-item:hover {
+  border-color: var(--light) var(--shadow) var(--shadow) var(--light);
+}
+.macro-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  margin: 2px 0;
+  border: 2px solid;
+  border-color: var(--shadow) #fff #fff var(--shadow);
+  background: #fff;
+}
+.macro-gutter {
+  flex: none;
+  width: 40px;
+  overflow: hidden;
+  padding: 2px 4px 0 0;
+  text-align: right;
+  color: #808080;
+  background: #f4f4f4;
+  font: 13px/16px 'Courier New', monospace;
+  user-select: none;
+}
+.macro-text {
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 2px 4px;
+  font: 13px/16px 'Courier New', monospace;
+  white-space: pre;
+  tab-size: 4;
+}
+.macro-output {
+  flex: none;
+  max-height: 90px;
+  overflow: auto;
+  margin: 0 0 2px;
+  padding: 2px 4px;
+  background: #fff;
+  border: 1px solid var(--shadow);
+  font: 12px 'Courier New', monospace;
+}
+.macro-status {
+  flex: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  border: 1px solid;
+  border-color: var(--shadow) #fff #fff var(--shadow);
+}
+.macro-status.error {
+  color: #c00000;
+}
+.dialog:has(.macro-help) {
+  max-width: none;
+}
+.macro-help {
+  display: flex;
+  gap: 8px;
+  height: 440px;
+}
+.macro-help-side {
+  flex: none;
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.macro-help-list {
+  flex: 1;
+  overflow: auto;
+  background: #fff;
+  border: 2px solid;
+  border-color: var(--shadow) #fff #fff var(--shadow);
+  font-size: 12px;
+}
+.macro-help-item {
+  padding: 1px 4px 1px 14px;
+  cursor: default;
+}
+.macro-help-item.group {
+  padding-left: 4px;
+  font-weight: bold;
+}
+.macro-help-item.sel {
+  background: #000080;
+  color: #fff;
+}
+.macro-help-page {
+  flex: 1;
+  overflow: auto;
+  background: #fff;
+  padding: 6px 10px;
+  border: 2px solid;
+  border-color: var(--shadow) #fff #fff var(--shadow);
+  font-size: 12px;
+}
+.macro-help-page h3 {
+  margin: 0 0 6px;
+  color: #000080;
+}
+.macro-help-page pre {
+  white-space: pre-wrap;
+  font: inherit;
+  margin: 0 0 8px;
+}
+.macro-help-page pre.macro-help-code {
+  font-family: 'Courier New', monospace;
+  background: #f4f4f4;
+  padding: 4px;
+}
+.macro-help-ex {
+  font-weight: bold;
+}

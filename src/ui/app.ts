@@ -9,7 +9,9 @@ import { chooseSymbol } from './symbolsDialog';
 import { changeLayerDialog, layerDialog, viewLayerDialog } from './layers';
 import { gridDialog, saveStartupGrid, snapToGrid, startupGrid } from './grid';
 import { backgroundDialog, loadBackground, saveBackground } from './options';
-import { printDialog, printerSetup, printPreview, printRegionDialog } from './printing';
+import { jobsFor, printDialog, printerSetup, printJobs, printPreview, printRegionDialog } from './printing';
+import { DcApi, type MacroAppHost } from '../macro/dcapi';
+import { chooseMacro, editorPrint, loadMacro, macroHelp, macroUi, nextFrame, openEditor, runMacro, runningBar, type MacroError } from './macros';
 import { drawingDataDialog, drawingScaleDialog } from './drawingOptions';
 import { applyStartup, clearStartup, loadStartup, startupDialog } from './startupOptions';
 import { openResDialog } from './resDialog';
@@ -41,7 +43,7 @@ import { Cmd } from './commands';
 import { aboutBox, chooseTemplate, confirmBox, messageBox, promptNumber, promptText } from './dialogs';
 import { h } from './dom';
 import { DrawingWindow, SMALL_ZOOM_STEP, ZOOM_STEP, type DrawingWindowHost } from './drawingWindow';
-import { EntryError, parseEntry } from './entry';
+import { EntryError, evaluateNumber, parseEntry } from './entry';
 import { TEMPLATE_DATA } from './templateData';
 import { MAX_WINDOWS, MdiClient } from './mdi';
 import { MenuBar } from './menubar';
@@ -164,6 +166,9 @@ const TOOLS: Record<number, ToolFactory> = {
 const DRAWING_TABS = new Set(['Point', 'Line', 'Circle', 'Shapes', 'Text', 'Dimension', 'Spline']);
 
 /** How close (in screen pixels) the cursor must be to pick an object or snap to a point. */
+/** Options > Macro and the Macro toolbar tab. */
+export const MacroCmd = { Run: 8157, Edit: 8158, New: 32774, Help: 32773 } as const;
+
 export const PICK_PIXELS = 6;
 export const SNAP_PIXELS = 10;
 
@@ -211,6 +216,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
     Cmd.FileImportDwg, Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb,
     ...Object.values(EditCmd),
+    ...Object.values(MacroCmd),
     ...Object.keys(TOOLS).map(Number),
   ]);
 
@@ -255,6 +261,11 @@ export class App implements DrawingWindowHost, ToolHost {
     root.append(this.el);
     this.attachKeyboard();
     this.attachDragDrop();
+    window.addEventListener('macros-changed', () => {
+      const name = this.listedMacro;
+      if (name) this.toolbar.selectMacro(name);
+      else if (this.toolbar.tab.name === 'Macro') this.toolbar.render();
+    });
     this.refresh();
   }
 
@@ -383,6 +394,15 @@ export class App implements DrawingWindowHost, ToolHost {
       return;
     }
     switch (id) {
+      case MacroCmd.Run:
+        return this.runMacroCommand();
+      case MacroCmd.Edit:
+        return this.editMacroCommand();
+      case MacroCmd.New:
+        openEditor(this.editorHost, null, null);
+        return;
+      case MacroCmd.Help:
+        return macroHelp();
       case Cmd.FileNew:
         return this.newDrawing();
       case Cmd.FileOpen:
@@ -804,6 +824,143 @@ export class App implements DrawingWindowHost, ToolHost {
     this.refresh();
   }
 
+  // ---- Macros ----
+
+  private macroRunning = false;
+
+  /** The macro picked on the Macro toolbar tab's list. */
+  private get listedMacro(): string | undefined {
+    return this.toolbar.macros[this.toolbar.macro];
+  }
+
+  private async runMacroCommand(): Promise<void> {
+    const name = await chooseMacro('Run', this.listedMacro);
+    if (!name) return;
+    this.toolbar.selectMacro(name);
+    let src: string;
+    try {
+      src = await loadMacro(name);
+    } catch (e) {
+      await messageBox((e as Error).message, 'DeltaCad', 'error');
+      return;
+    }
+    await this.runMacroSource(name, src, true);
+  }
+
+  private async editMacroCommand(): Promise<void> {
+    const name = await chooseMacro('Edit', this.listedMacro);
+    if (!name) return;
+    this.toolbar.selectMacro(name);
+    try {
+      openEditor(this.editorHost, name, await loadMacro(name));
+    } catch (e) {
+      await messageBox((e as Error).message, 'DeltaCad', 'error');
+    }
+  }
+
+  private readonly editorHost = { run: (name: string, src: string) => this.runMacroSource(name, src, false) };
+
+  /** Run a macro. Its changes to each drawing become one undo step. */
+  async runMacroSource(name: string, src: string, report: boolean): Promise<MacroError | null> {
+    if (this.macroRunning) return null;
+    this.macroRunning = true;
+    this.setTool(null);
+    const dc = new DcApi(this.macroHost(), nextFrame);
+    let stop = () => {};
+    const remove = runningBar(name, () => stop());
+    let err: MacroError | null;
+    try {
+      const run = runMacro(src, { ui: macroUi(editorPrint), dc, frame: nextFrame });
+      stop = run.stop;
+      err = await run.done;
+    } finally {
+      remove();
+      this.macroRunning = false;
+      this.syncLayers();
+      this.toolbar.render();
+      this.renderAll();
+      if (!this.tool) this.startTabCommand();
+      this.refresh();
+    }
+    if (err && report) await messageBox(`${name}\n\n${err.line ? `Line ${err.line}: ` : ''}${err.message}`, 'DeltaCad Macro Error', 'error');
+    return err;
+  }
+
+  private macroHost(): MacroAppHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const app = this;
+    const findTemplate = (name: string) => {
+      const base = (name.split(/[\\/]/).pop() ?? '').toLowerCase();
+      if (!base) return 'DEFAULT.DC';
+      return TEMPLATES.find((t) => t.toLowerCase() === base || t.toLowerCase() === `${base}.dc`) ?? null;
+    };
+    return {
+      toolbar: this.toolbar,
+      windows: () => this.mdi.windows,
+      active: () => this.mdi.active,
+      activate: (w) => this.activate(w),
+      get basePoint() {
+        return app.basePoint;
+      },
+      set basePoint(p) {
+        app.basePoint = p;
+      },
+      get clipboard() {
+        return app.clipboard;
+      },
+      set clipboard(c) {
+        app.clipboard = c;
+      },
+      refresh: () => {
+        this.syncLayers();
+        this.refresh();
+      },
+      newDrawing: async (name) => {
+        const t = findTemplate(name);
+        if (!t || !this.canAddWindow()) return null;
+        return this.addWindow(new DrawingDocument(readDrawing(templateBytes(t)), this.nextSheetName(), false));
+      },
+      openDrawing: async (name) => {
+        const base = name.split(/[\\/]/).pop() ?? name;
+        const file = /\.dc$/i.test(base) ? base : `${base}.DC`;
+        // DeltaCad's sample drawings open by name; any other file has to be picked.
+        const res = await fetch(`samples/${encodeURIComponent(file.toUpperCase())}`).catch(() => null);
+        if (res?.ok && this.canAddWindow()) return this.openBytes(new Uint8Array(await res.arrayBuffer()), file.toUpperCase());
+        await messageBox(`The macro is opening ${name}.\n\nA web page can't open files by name: pick the file in the next window.`);
+        const before = this.mdi.windows.length;
+        await this.openDialog();
+        return this.mdi.windows.length > before ? this.mdi.active : null;
+      },
+      closeWindow: async (w, ask) => {
+        if (!ask) w.doc.modified = false;
+        await this.mdi.close(w);
+        this.refresh();
+      },
+      save: async (doc, saveAs, name) => {
+        if (name) doc.name = name.split(/[\\/]/).pop() ?? name;
+        return this.save(doc, saveAs);
+      },
+      print: async (kind) => {
+        const w = this.mdi.active;
+        if (!w) return;
+        if (kind === 'dialog') await this.run(Cmd.FilePrint);
+        else if (kind === 'preview') await printPreview(w.doc);
+        else printJobs(w.doc, jobsFor(w.doc, 'all', w.view.visibleBounds()));
+      },
+      windowMode: (w, mode) => {
+        if (mode === 0) this.minimize(w);
+        else if ((mode === 2) !== this.mdi.maximized || w.minimized) this.mdi.toggleMaximize(w);
+      },
+      readInput: (s) => evaluateNumber(s),
+      pickTolerance: (w) => this.pickTolerance(w),
+      setCopyMode: (on) => {
+        this.toolbar.toggles.set('copy', on);
+        this.toolbar.render();
+      },
+      copyMode: () => this.copyMode(),
+    };
+  }
+
   // ---- ToolHost ----
 
   private message_ = '';
@@ -934,6 +1091,10 @@ export class App implements DrawingWindowHost, ToolHost {
   // ---- Toolbar ----
 
   private runButton(tab: ToolbarTab, id: number): void {
+    if (tab.name === 'Macro') {
+      void this.run(id);
+      return;
+    }
     const i = tab.buttons.findIndex((b) => b.id === id);
     if (tab.name !== 'View') this.setTool(null);
     if (this.implemented.has(id)) {
@@ -951,6 +1112,10 @@ export class App implements DrawingWindowHost, ToolHost {
   }
 
   private runControl(id: string): void {
+    if (id === 'runMacro') return void this.run(MacroCmd.Run);
+    if (id === 'editMacro') return void this.run(MacroCmd.Edit);
+    if (id === 'newMacro') return void this.run(MacroCmd.New);
+    if (id === 'macroHelp') return void this.run(MacroCmd.Help);
     if (id === 'layerDialog') {
       void this.run(Cmd.ViewSetLayer);
       return;

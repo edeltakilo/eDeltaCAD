@@ -17,7 +17,8 @@ export type ToolbarControl =
   | { kind: 'textHeight' }
   | { kind: 'precision' }
   | { kind: 'arrowDirection' }
-  | { kind: 'sample' };
+  | { kind: 'sample' }
+  | { kind: 'macroList' };
 
 export interface ToolbarButton {
   /** Menu command id this button runs. */
@@ -244,6 +245,7 @@ export const TOOLBAR_TABS: ToolbarTab[] = [
     icons: 'IDB_MACRO',
     buttons: [{ id: 8157, tip: 'Macro list' }],
     controls: [
+      { kind: 'macroList' },
       { kind: 'button', label: 'Run Macro', id: 'runMacro' },
       { kind: 'button', label: 'Edit Macro', id: 'editMacro' },
       { kind: 'button', label: 'Create New Macro', id: 'newMacro' },

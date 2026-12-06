@@ -2,6 +2,7 @@
  * The two-row tabbed toolbar: a caption, the active tab's buttons and
  * controls on row 1; the tab strip and current layer on row 2.
  */
+import { macroNames } from './macros';
 import { PALETTE } from '../render/renderer';
 import { h } from './dom';
 import type { ToolbarControl, ToolbarTab } from './toolbarData';
@@ -97,6 +98,9 @@ export class Toolbar {
   arrowsIn = true;
   pointWeight = 1;
   layers: string[] = ['default'];
+  /** The Macro tab's list of macros, and the one picked. */
+  macros: string[] = macroNames();
+  macro = 0;
   currentLayer = 0;
 
   constructor(private host: ToolbarHost) {
@@ -155,6 +159,14 @@ export class Toolbar {
     this.currentLayer = Math.min(Math.max(current, 0), this.layers.length - 1);
     this.layerLabel.textContent = `Layer: ${this.layers[this.currentLayer]}`;
     if (this.tab.name === 'View') this.render();
+  }
+
+  /** Show a macro as the picked one on the Macro tab's list. */
+  selectMacro(name: string): void {
+    this.macros = macroNames();
+    const i = this.macros.findIndex((m) => m.toLowerCase() === name.toLowerCase());
+    if (i >= 0) this.macro = i;
+    if (this.tab.name === 'Macro') this.render();
   }
 
   render(): void {
@@ -247,6 +259,9 @@ export class Toolbar {
         el.addEventListener('click', () => this.host.runControl(c.id));
         return el;
       }
+      case 'macroList':
+        this.macros = macroNames();
+        return this.select(this.macros, this.macro, (i) => (this.macro = i), 'tb-macros');
       case 'layer':
         return this.select(this.layers, this.currentLayer, (i) => {
           this.setLayers(this.layers, i);

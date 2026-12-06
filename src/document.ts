@@ -102,9 +102,7 @@ export class DrawingDocument {
 
   /** Change layers (and optionally objects) as one undoable step. */
   commitLayers(label: string, state: LayerState, entities = this.drawing.entities): void {
-    this.undoStack.push(this.snapshot(label));
-    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
-    this.redoStack = [];
+    this.pushUndo(label);
     this.applyLayers(state);
     if (entities !== this.drawing.entities) this.selection = new Set();
     this.drawing.entities = entities;
@@ -113,9 +111,7 @@ export class DrawingDocument {
 
   /** Replace header values (and optionally the objects) as one undoable step. */
   commitHeader(label: string, changes: Partial<DcDrawing['header']>, entities = this.drawing.entities): void {
-    this.undoStack.push(this.snapshot(label));
-    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
-    this.redoStack = [];
+    this.pushUndo(label);
     this.drawing.header = { ...this.drawing.header, ...changes };
     if (entities !== this.drawing.entities) this.selection = new Set();
     this.drawing.entities = entities;
@@ -130,6 +126,7 @@ export class DrawingDocument {
   }
 
   get hits(): HitIndex {
+    this.flush();
     return (this.hitIndex ??= new HitIndex(this.prims));
   }
 
@@ -171,9 +168,7 @@ export class DrawingDocument {
    * selection afterwards (indices into the new list); it defaults to none.
    */
   commit(label: string, entities: DcEntity[], opts: { selection?: Iterable<number>; fonts?: DcFont[]; groups?: DcGroup[] } = {}): void {
-    this.undoStack.push(this.snapshot(label));
-    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
-    this.redoStack = [];
+    this.pushUndo(label);
     this.drawing.entities = entities;
     if (opts.fonts) this.drawing.header.fonts = opts.fonts;
     if (opts.groups) this.drawing.groups = opts.groups;
@@ -216,8 +211,69 @@ export class DrawingDocument {
 
   private changed(): void {
     this.modified = true;
+    if (this.batch) {
+      // A macro is running: rebuild the display data only when it is needed.
+      this.stale = true;
+      this.batchDirty = true;
+      return;
+    }
     this.rebuild();
     for (const f of this.onChange) f();
+  }
+
+  private batch: Snapshot | null = null;
+  private batchDirty = false;
+  private stale = false;
+
+  /** Start collecting edits into one undo step (a macro run). */
+  beginBatch(label: string): void {
+    if (this.batch) return;
+    this.batch = this.snapshot(label);
+    this.batchDirty = false;
+  }
+
+  /** Bring the display data up to date with the edits so far. */
+  flush(): void {
+    if (!this.stale) return;
+    this.stale = false;
+    this.rebuild();
+  }
+
+  /** Show the edits so far (redraw every window of this drawing). */
+  publish(): void {
+    this.flush();
+    for (const f of this.onChange) f();
+  }
+
+  /** Finish the batch: everything since beginBatch becomes one undo step. */
+  endBatch(): void {
+    const b = this.batch;
+    if (!b) return;
+    this.batch = null;
+    if (this.batchDirty) {
+      this.undoStack.push(b);
+      if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    this.batchDirty = false;
+    this.publish();
+  }
+
+  /** dcClearUndo. */
+  clearUndo(): void {
+    this.undoStack = [];
+    this.redoStack = [];
+    if (this.batch) {
+      this.batch = this.snapshot(this.batch.label);
+      this.batchDirty = false;
+    }
+  }
+
+  private pushUndo(label: string): void {
+    if (this.batch) return;
+    this.undoStack.push(this.snapshot(label));
+    if (this.undoStack.length > UNDO_LEVELS) this.undoStack.shift();
+    this.redoStack = [];
   }
 
   get scale(): number {
