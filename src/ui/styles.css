@@ -430,7 +430,8 @@ button {
   position: absolute;
   inset: 0;
   display: block;
-  cursor: crosshair;
+  /* DeltaCad's drawing windows always show the arrow; it draws its own cross-hairs at snap points. */
+  cursor: default;
 }
 .mdi-grip {
   position: absolute;
@@ -962,7 +963,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 1500;
-  cursor: progress;
+  cursor: wait;
 }
 .macro-running {
   position: fixed;

@@ -14,6 +14,8 @@ export const Cmd = {
   FileImportDxb: 8011,
   FileExportDwg: 8013,
   FileExportImage: 8012,
+  OptionsSnapCrosshairs: 32779,
+  OptionsBaseCrosshairs: 32780,
   FileExportDxf: 8014,
   FileExportDxb: 8015,
   FilePrint: 8017,
