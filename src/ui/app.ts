@@ -16,6 +16,8 @@ import { drawingDataDialog, drawingScaleDialog } from './drawingOptions';
 import { applyStartup, clearStartup, loadStartup, startupDialog } from './startupOptions';
 import { openResDialog } from './resDialog';
 import { DcFormatError } from '../format/container';
+import { desktop } from '../desktop';
+import { chooseResolution, imageKind, screenImage } from './imageExport';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
 import { writeDrawing } from '../format/writer';
@@ -24,6 +26,8 @@ import {
   downloadFile,
   fileType,
   hasFilePickers,
+  openPath,
+  pathHandle,
   pickFilesToOpen,
   pickWithInput,
   pickSaveHandle,
@@ -214,7 +218,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.OptionsPoint, Cmd.OptionsLine, Cmd.OptionsCircle, Cmd.OptionsShapes,
     Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
     Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
-    Cmd.FileImportDwg, Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb,
+    Cmd.FileImportDwg, Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb, Cmd.FileExportImage,
     ...Object.values(EditCmd),
     ...Object.values(MacroCmd),
     ...Object.keys(TOOLS).map(Number),
@@ -283,7 +287,7 @@ export class App implements DrawingWindowHost, ToolHost {
       Cmd.FileClose, Cmd.FileSymbols, Cmd.FileSave, Cmd.FileSaveAs, Cmd.ViewZoomIn, Cmd.ViewZoomOut, Cmd.ViewAll, Cmd.ViewScale, Cmd.ViewBox, Cmd.ViewPoint,
       Cmd.ViewPrevious, Cmd.WindowNew, Cmd.ViewSetLayer, Cmd.ViewLayer, Cmd.ViewGrid, Cmd.SelectChangeLayer,
       Cmd.OptionsDrawingScale, Cmd.OptionsDrawingData, Cmd.FilePrint, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
-      Cmd.FileExportDxf, Cmd.FileExportDxb,
+      Cmd.FileExportDxf, Cmd.FileExportDxb, Cmd.FileExportImage,
     ];
     const doc = this.mdi.active?.doc;
     switch (id) {
@@ -409,7 +413,7 @@ export class App implements DrawingWindowHost, ToolHost {
         return this.openDialog();
       case Cmd.FileSymbols: {
         if (!this.active) return;
-        const sym = await chooseSymbol(this.active.doc.drawing);
+        const sym = await chooseSymbol(this.active.doc.drawing, this.symbolHost);
         if (!sym) return;
         this.clipboard = { entities: sym.entities, base: sym.base, source: sym, fonts: sym.fonts };
         this.toolbar.showCommand(EditCmd.Paste);
@@ -456,6 +460,9 @@ export class App implements DrawingWindowHost, ToolHost {
         return this.importFile('dxf');
       case Cmd.FileImportDxb:
         return this.importFile('dxb');
+      case Cmd.FileExportImage:
+        if (w) await this.exportImage(w);
+        return;
       case Cmd.FileExportDxf:
         if (w) await this.exportFile(w.doc, 'dxf');
         return;
@@ -858,6 +865,15 @@ export class App implements DrawingWindowHost, ToolHost {
     }
   }
 
+  private readonly symbolHost = ((app: App) => ({
+    get clipboard(): Sel.Clipboard | null {
+      return app.clipboard;
+    },
+    set clipboard(c: Sel.Clipboard | null) {
+      app.clipboard = c;
+    },
+  }))(this);
+
   private readonly editorHost = { run: (name: string, src: string) => this.runMacroSource(name, src, false) };
 
   /** Run a macro. Its changes to each drawing become one undo step. */
@@ -921,6 +937,14 @@ export class App implements DrawingWindowHost, ToolHost {
         return this.addWindow(new DrawingDocument(readDrawing(templateBytes(t)), this.nextSheetName(), false));
       },
       openDrawing: async (name) => {
+        if (desktop) {
+          const path = desktop.resolve(/\.[^\\/.]+$/.test(name) ? name : `${name}.DC`);
+          if (!desktop.exists(path) || !this.canAddWindow()) return null;
+          const before = this.mdi.windows.length;
+          const f = openPath(path);
+          this.openOne(f.bytes, f.name, f.handle);
+          return this.mdi.windows.length > before ? this.mdi.active : null;
+        }
         const base = name.split(/[\\/]/).pop() ?? name;
         const file = /\.dc$/i.test(base) ? base : `${base}.DC`;
         // DeltaCad's sample drawings open by name; any other file has to be picked.
@@ -937,9 +961,19 @@ export class App implements DrawingWindowHost, ToolHost {
         this.refresh();
       },
       save: async (doc, saveAs, name) => {
+        if (name && desktop) {
+          doc.handle = pathHandle(desktop.resolve(withDcExtension(name)));
+          doc.name = doc.handle.name;
+          doc.named = true;
+          return this.save(doc, false);
+        }
         if (name) doc.name = name.split(/[\\/]/).pop() ?? name;
         return this.save(doc, saveAs);
       },
+      exportScreen: desktop
+        ? async (w, path, kind, dpi) => desktop!.writeFile(desktop!.resolve(path), await screenImage(w, kind, dpi))
+        : undefined,
+      execute: desktop ? (cmd, wait) => desktop!.execute(cmd, wait) : undefined,
       print: async (kind) => {
         const w = this.mdi.active;
         if (!w) return;
@@ -1245,7 +1279,7 @@ export class App implements DrawingWindowHost, ToolHost {
     try {
       if (hasFilePickers()) {
         let handle = saveAs || !doc.named ? null : doc.handle ?? null;
-        if (!handle) handle = await pickSaveHandle(suggested);
+        if (!handle) handle = await pickSaveHandle(suggested, undefined, doc.handle);
         if (!handle) return false;
         await writeToHandle(handle, bytes);
         doc.handle = handle;
@@ -1338,9 +1372,54 @@ export class App implements DrawingWindowHost, ToolHost {
     }
   }
 
+  /** File > Export > Image File from screen: the window as shown, as a JPG, BMP or PNG file. */
+  private async exportImage(w: DrawingWindow): Promise<void> {
+    const suggested = `${w.doc.name.replace(/\.dc$/i, '')}.JPG`;
+    const types = [{ description: 'Image File (.JPG,.BMP,.PNG)', accept: { 'image/*': ['.jpg', '.bmp', '.png'] } }];
+    try {
+      let name: string;
+      let handle: FileHandleLike | null = null;
+      if (hasFilePickers()) {
+        handle = await pickSaveHandle(suggested, types, w.doc.handle);
+        if (!handle) return;
+        name = handle.name;
+      } else {
+        const n = await promptText('Export', 'File name:', suggested);
+        if (!n) return;
+        name = imageKind(n) ? n : `${n}.JPG`;
+      }
+      const kind = imageKind(name) ?? 'jpg';
+      const dpi = await chooseResolution();
+      if (dpi === null) return;
+      const bytes = await screenImage(w, kind, dpi);
+      if (handle) await writeToHandle(handle, bytes);
+      else downloadFile(name, bytes);
+    } catch (e) {
+      await messageBox(`Cannot export the image.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+    }
+  }
+
+  /** Open a file by its path (Windows version: double-clicked in Explorer or given on the command line). */
+  openPathFile(path: string): void {
+    try {
+      if (!this.canAddWindow()) return;
+      const f = openPath(path);
+      const kind = /\.(dwg|dxf|dxb)$/i.exec(f.name)?.[1].toLowerCase() as 'dwg' | 'dxf' | 'dxb' | undefined;
+      if (kind) void this.importBytes(f.bytes, f.name, kind);
+      else this.openOne(f.bytes, f.name, f.handle);
+    } catch (e) {
+      void messageBox(`Cannot open ${path}.\n\n${(e as Error).message}`, 'DeltaCad', 'error');
+    }
+  }
+
   async openFiles(files: File[]): Promise<void> {
     for (const f of files) {
       if (!this.canAddWindow()) return;
+      const path = desktop?.pathForFile(f);
+      if (path) {
+        this.openPathFile(path);
+        continue;
+      }
       try {
         const bytes = new Uint8Array(await f.arrayBuffer());
         // Dropped DXF and DXB files are imported.

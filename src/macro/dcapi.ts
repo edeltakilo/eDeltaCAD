@@ -43,6 +43,7 @@ import { UNITS, unitsIndex } from '../ui/drawingOptions';
 import { MAX_LAYERS } from '../ui/layers';
 import { newRegion } from '../ui/printing';
 import type { Toolbar } from '../ui/toolbar';
+import { addSymbol, deleteSymbol, newSymbolFile, symbolClipboard } from '../ui/symbolEdit';
 import { BasicError } from './parser';
 import { BArr, bround, toBool, toNum, toStr, type Ref } from './runtime';
 
@@ -65,6 +66,10 @@ export interface MacroAppHost {
   pickTolerance(w: DrawingWindow): number;
   setCopyMode(on: boolean): void;
   copyMode(): boolean;
+  /** Save the window as shown to a BMP or JPG file (Windows version only). */
+  exportScreen?(w: DrawingWindow, path: string, kind: 'bmp' | 'jpg', dpi: number): Promise<void>;
+  /** Run a command line (Windows version only). */
+  execute?(command: string, wait: boolean): Promise<void>;
 }
 
 const DC = { None: 0, Point: 1, Line: 2, Spline: 3, Circle: 4, Shape: 5, Text: 6, Dimension: 7, Group: 8, Picture: 9, CText: 10, SPText: 11 };
@@ -1147,20 +1152,33 @@ export class DcApi {
     if (it) this.doc().commitHeader('Macro', it.put(toNum(v)));
   }
 
-  private noSymbols(): never {
-    throw new BasicError('Symbol files can only be changed from File > Symbols in this version');
+  private async symbolCall<T>(f: () => Promise<T>): Promise<T> {
+    try {
+      return await f();
+    } catch (e) {
+      throw e instanceof BasicError ? e : new BasicError((e as Error).message);
+    }
   }
-  dcaddsymbol(): void {
-    this.noSymbols();
+  private symbolClip(): Clipboard {
+    const c = this.host.clipboard;
+    if (!c) throw new BasicError('There is nothing on the clipboard');
+    return c;
   }
-  dcdeletesymbol(): void {
-    this.noSymbols();
+  async dcaddsymbol(file: unknown, section: unknown, name: unknown): Promise<void> {
+    const clip = this.symbolClip();
+    await this.symbolCall(() => addSymbol(toStr(file), toStr(section), toStr(name), clip, this.doc().drawing));
   }
-  dcnewsymbolfile(): void {
-    this.noSymbols();
+  async dcdeletesymbol(file: unknown, section: unknown, name: unknown): Promise<void> {
+    await this.symbolCall(() => deleteSymbol(toStr(file), toStr(section), toStr(name)));
   }
-  dccopysymboltoclipboard(): void {
-    this.noSymbols();
+  async dcnewsymbolfile(file: unknown, section: unknown, name: unknown): Promise<void> {
+    const clip = this.symbolClip();
+    await this.symbolCall(() => newSymbolFile(toStr(file), toStr(section), toStr(name), clip, this.doc().drawing));
+  }
+  async dccopysymboltoclipboard(file: unknown, section: unknown, name: unknown): Promise<void> {
+    const clip = await this.symbolCall(() => symbolClipboard(toStr(file), toStr(section), toStr(name)));
+    if (!clip) throw new BasicError(`There is no symbol ${toStr(name)} in section ${toStr(section)} of ${toStr(file)}`);
+    this.host.clipboard = clip;
   }
 
   dcpasteclipboarddata(x: unknown, y: unknown): void {
@@ -1629,11 +1647,18 @@ export class DcApi {
   dccopycurrentpicturetofile(): void {
     throw new BasicError('Pictures cannot be saved to files from a macro in this version');
   }
-  dcexportscreentobmpfile(): void {
-    throw new BasicError('Screen export is not available in this version');
+  private async exportScreen(path: unknown, dpi: unknown, kind: 'bmp' | 'jpg'): Promise<void> {
+    const w = this.host.active();
+    if (!w) throw new BasicError('No drawing is open');
+    if (!this.host.exportScreen) throw new BasicError('Screen export to a file needs the Windows version of eDeltaCAD');
+    this.doc().flush();
+    await this.symbolCall(() => this.host.exportScreen!(w, toStr(path), kind, bround(toNum(dpi))));
   }
-  dcexportscreentojpgfile(): void {
-    throw new BasicError('Screen export is not available in this version');
+  async dcexportscreentobmpfile(path: unknown, dpi: unknown): Promise<void> {
+    await this.exportScreen(path, dpi, 'bmp');
+  }
+  async dcexportscreentojpgfile(path: unknown, dpi: unknown): Promise<void> {
+    await this.exportScreen(path, dpi, 'jpg');
   }
   dccopybmpfiletoclipboard(): void {
     throw new BasicError('Picture files cannot be read from a macro in this version');
@@ -1641,8 +1666,9 @@ export class DcApi {
   dccopyjpgfiletoclipboard(): void {
     throw new BasicError('Picture files cannot be read from a macro in this version');
   }
-  dcexecutecommand(): void {
-    throw new BasicError('A web browser cannot run Windows commands');
+  async dcexecutecommand(cmd: unknown, wait: unknown): Promise<void> {
+    if (!this.host.execute) throw new BasicError('A web browser cannot run Windows commands: use the Windows version of eDeltaCAD');
+    await this.symbolCall(() => this.host.execute!(toStr(cmd), toBool(wait)));
   }
 
   dcreadinput(s: unknown): number {

@@ -149,6 +149,20 @@ export class DrawingWindow {
     this.updateScrollBars();
   }
 
+  /** The drawing as shown in the window, drawn `scale` times larger (screen export). */
+  snapshot(scale = 1): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(this.view.width * scale));
+    c.height = Math.max(1, Math.round(this.view.height * scale));
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const r = new Renderer(ctx, this.view);
+    r.clear(this.background === 'black' ? '#000' : '#fff');
+    drawGrid(ctx, this.view, this.grid, this.doc.scale);
+    r.draw(this.doc.prims, { background: this.background, settings: this.doc.settings, fonts: this.doc.fonts });
+    return c;
+  }
+
   /** Draw extra primitives (rubber-band previews) with this drawing's settings. */
   drawPrims(prims: Primitive[]): void {
     this.renderer.draw(prims, { background: this.background, settings: this.doc.settings, fonts: this.doc.fonts });
