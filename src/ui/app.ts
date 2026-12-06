@@ -17,6 +17,7 @@ import { applyStartup, clearStartup, loadStartup, startupDialog } from './startu
 import { openResDialog } from './resDialog';
 import { DcFormatError } from '../format/container';
 import { desktop } from '../desktop';
+import { crosshairsDialog, drawCrosshairs, loadCrosshairs } from './crosshairs';
 import { chooseResolution, imageKind, screenImage } from './imageExport';
 import type { DcEntity } from '../format/types';
 import { readDrawing } from '../format/reader';
@@ -219,6 +220,7 @@ export class App implements DrawingWindowHost, ToolHost {
     Cmd.OptionsText, Cmd.OptionsDimension, Cmd.OptionsSpline, Cmd.OptionsReset,
     Cmd.FilePrint, Cmd.FilePrinterSetup, Cmd.FilePrintRegion, Cmd.FilePrintPreview,
     Cmd.FileImportDwg, Cmd.FileImportDxf, Cmd.FileImportDxb, Cmd.FileExportDxf, Cmd.FileExportDxb, Cmd.FileExportImage,
+    Cmd.OptionsSnapCrosshairs, Cmd.OptionsBaseCrosshairs,
     ...Object.values(EditCmd),
     ...Object.values(MacroCmd),
     ...Object.keys(TOOLS).map(Number),
@@ -388,7 +390,7 @@ export class App implements DrawingWindowHost, ToolHost {
   async run(id: number): Promise<void> {
     if (!this.isEnabled(id)) return;
     const w = this.active;
-    if (id >= WINDOW_LIST_BASE) {
+    if (id >= WINDOW_LIST_BASE && id < WINDOW_LIST_BASE + MAX_WINDOWS) {
       const target = this.mdi.windows[id - WINDOW_LIST_BASE];
       if (target) this.mdi.activate(target);
       return;
@@ -460,6 +462,13 @@ export class App implements DrawingWindowHost, ToolHost {
         return this.importFile('dxf');
       case Cmd.FileImportDxb:
         return this.importFile('dxb');
+      case Cmd.OptionsSnapCrosshairs:
+      case Cmd.OptionsBaseCrosshairs: {
+        const kind = id === Cmd.OptionsSnapCrosshairs ? 'snap' : 'base';
+        if (await crosshairsDialog(kind)) this.crosshairs[kind] = loadCrosshairs(kind);
+        this.renderAll();
+        return;
+      }
       case Cmd.FileExportImage:
         if (w) await this.exportImage(w);
         return;
@@ -864,6 +873,9 @@ export class App implements DrawingWindowHost, ToolHost {
       await messageBox((e as Error).message, 'DeltaCad', 'error');
     }
   }
+
+  /** Options > Snap Mode Crosshairs and Select Base Point Crosshairs. */
+  private crosshairs = { snap: loadCrosshairs('snap'), base: loadCrosshairs('base') };
 
   private readonly symbolHost = ((app: App) => ({
     get clipboard(): Sel.Clipboard | null {
@@ -1742,29 +1754,14 @@ export class App implements DrawingWindowHost, ToolHost {
     }
     t?.overlay?.(ctx, w, c);
     if (c && this.snapped && t?.point) {
-      // A small crosshair marks the snap point.
+      // DeltaCad's snap cross-hairs mark the snap point.
       const s = w.view.toScreen(c);
-      const x = Math.round(s.x) + 0.5;
-      const y = Math.round(s.y) + 0.5;
-      ctx.save();
-      ctx.strokeStyle = '#ff0000';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x - 6, y);
-      ctx.lineTo(x + 6, y);
-      ctx.moveTo(x, y - 6);
-      ctx.lineTo(x, y + 6);
-      ctx.stroke();
-      ctx.restore();
+      drawCrosshairs(ctx, s.x, s.y, this.crosshairs.snap);
     }
     const base = this.basePoint;
     if (base && w.doc.selection.size) {
       const s = w.view.toScreen(base);
-      ctx.save();
-      ctx.strokeStyle = '#0000ff';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(s.x) - 3.5, Math.round(s.y) - 3.5, 7, 7);
-      ctx.restore();
+      drawCrosshairs(ctx, s.x, s.y, this.crosshairs.base);
     }
   }
 }
