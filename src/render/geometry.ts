@@ -302,7 +302,8 @@ function region(pts: Pt[], style: Style, out: Primitive[]): void {
     out.push({ kind: 'fill', pts, style, hatch: false });
   } else if (style.lineType >= LineType.Hatch) {
     out.push({ kind: 'fill', pts, style, hatch: true });
-    out.push({ kind: 'stroke', pts, closed: true, style: { ...style, lineType: LineType.Solid } });
+    // 50 and above: hatched with no outline (dcHATCHNOOUTLINE).
+    if (style.lineType < 50) out.push({ kind: 'stroke', pts, closed: true, style: { ...style, lineType: LineType.Solid } });
   } else {
     out.push({ kind: 'stroke', pts, closed: true, style });
   }

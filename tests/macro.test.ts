@@ -291,3 +291,13 @@ End Sub`);
   });
 });
 
+
+describe('samples on a real drawing', () => {
+  const house = () => new DrawingDocument(readDrawing(new Uint8Array(readFileSync('tests/fixtures/samples/HOUSE.DC'))), 'HOUSE.DC', true);
+  for (const f of ['Objfindr', 'Findtext', 'Showprt', 'Ungroup', 'Dpermpnt']) {
+    it(`${f} runs on HOUSE.DC`, async () => {
+      const r = await run(sample(`${f}.bas`), { doc: house(), dialog: () => -1, input: 'a' });
+      expect(r.error, JSON.stringify(r.error)).toBeNull();
+    });
+  }
+});
