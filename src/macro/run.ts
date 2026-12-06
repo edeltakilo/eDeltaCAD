@@ -5,6 +5,8 @@
 import declaresSrc from './declares.bas?raw';
 import preludeSrc from './prelude.bas?raw';
 import { compile, makeEnv, type CompileEnv } from './compile';
+import { desktop } from '../desktop';
+import { decodeCp1252, encodeCp1252 } from '../format/cp1252';
 import { BasicError } from './parser';
 import * as R from './runtime';
 
@@ -170,13 +172,22 @@ function makeRt(opts: RunOptions, aborted: () => boolean) {
 }
 
 /**
- * Files a macro reads and writes with Open, Print #, Input # and Close. A
- * browser page can't reach the disk by path, so they are kept in the
- * browser's storage under their names.
+ * Files a macro reads and writes with Open, Print #, Input # and Close. The
+ * Windows version reads and writes the real files (relative names are in
+ * Documents\eDeltaCAD). A browser page can't reach the disk by path, so there
+ * they are kept in the browser's storage under their names.
  */
 export class MacroFiles {
   private open_ = new Map<number, { name: string; mode: string; lines: string[]; pos: number; buf: string }>();
   private static KEY = 'edeltacad.macroFiles';
+
+  private readText(name: string): string | undefined {
+    if (desktop) {
+      const b = desktop.readFile(desktop.resolve(name));
+      return b ? decodeCp1252(b) : undefined;
+    }
+    return this.store()[name.toLowerCase()];
+  }
 
   private store(): Record<string, string> {
     try {
@@ -187,6 +198,14 @@ export class MacroFiles {
   }
 
   private save(name: string, text: string): void {
+    if (desktop) {
+      try {
+        desktop.writeFile(desktop.resolve(name), encodeCp1252(text));
+      } catch (e) {
+        throw new BasicError(`Can't write ${name}: ${(e as Error).message}`);
+      }
+      return;
+    }
     const s = this.store();
     s[name.toLowerCase()] = text;
     try {
@@ -210,7 +229,7 @@ export class MacroFiles {
     const name = R.toStr(path);
     const n = this.num(f);
     if (this.open_.has(n)) throw new BasicError('File already open');
-    const existing = this.store()[name.toLowerCase()];
+    const existing = this.readText(name);
     if (mode === 'input' && existing === undefined) throw new BasicError(`File not found: ${name}`);
     const text = mode === 'output' ? '' : (existing ?? '');
     this.open_.set(n, { name, mode, lines: text.split(/\r?\n/), pos: 0, buf: mode === 'append' ? text : '' });

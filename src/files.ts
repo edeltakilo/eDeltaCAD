@@ -1,11 +1,15 @@
 /**
- * Opening and saving files. Uses the File System Access API where the browser
- * has it (so Save writes back to the same file), and falls back to an upload
- * input and a download link elsewhere.
+ * Opening and saving files. The Windows version uses the system's Open and
+ * Save As dialogs and real paths. In a browser it uses the File System Access
+ * API where the browser has it (so Save writes back to the same file), and
+ * falls back to an upload input and a download link elsewhere.
  */
+import { baseName, desktop } from './desktop';
 
 export interface FileHandleLike {
   name: string;
+  /** The full path, in the Windows version. */
+  path?: string;
   getFile(): Promise<File>;
   createWritable(): Promise<{ write(data: BufferSource | Blob): Promise<void>; close(): Promise<void> }>;
 }
@@ -30,13 +34,59 @@ export interface OpenedFile {
   handle?: FileHandleLike;
 }
 
+/** A handle for a file on disk (Windows version). */
+export function pathHandle(path: string): FileHandleLike {
+  const d = desktop!;
+  return {
+    name: baseName(path),
+    path,
+    async getFile() {
+      const b = d.readFile(path);
+      if (!b) throw new Error(`${path} was not found.`);
+      return new File([b as unknown as BlobPart], baseName(path));
+    },
+    async createWritable() {
+      const parts: Uint8Array[] = [];
+      return {
+        async write(data: BufferSource | Blob) {
+          if (data instanceof Blob) parts.push(new Uint8Array(await data.arrayBuffer()));
+          else if (ArrayBuffer.isView(data)) parts.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice());
+          else parts.push(new Uint8Array(data as ArrayBuffer).slice());
+        },
+        async close() {
+          const n = parts.reduce((a, p) => a + p.length, 0);
+          const all = new Uint8Array(n);
+          let o = 0;
+          for (const p of parts) {
+            all.set(p, o);
+            o += p.length;
+          }
+          d.writeFile(path, all);
+        },
+      };
+    },
+  };
+}
+
+function dialogFilters(types: FileType[]) {
+  return types.map((t) => ({
+    name: t.description,
+    extensions: [...new Set(Object.values(t.accept).flat().map((e) => e.replace(/^\./, '').toLowerCase()))],
+  }));
+}
+
 export function hasFilePickers(): boolean {
+  if (desktop) return true;
   const w = window as unknown as PickerWindow;
   return typeof w.showOpenFilePicker === 'function' && typeof w.showSaveFilePicker === 'function';
 }
 
 /** Show the system Open dialog. Returns [] when cancelled. */
 export async function pickFilesToOpen(types: FileType[] = DC_TYPES, multiple = true): Promise<OpenedFile[]> {
+  if (desktop) {
+    const paths = await desktop.showOpenDialog({ filters: dialogFilters(types), multiple });
+    return paths.map((p) => openPath(p));
+  }
   const w = window as unknown as PickerWindow;
   try {
     const handles = await w.showOpenFilePicker!({ multiple, types });
@@ -53,7 +103,12 @@ export async function pickFilesToOpen(types: FileType[] = DC_TYPES, multiple = t
 }
 
 /** Show the system Save As dialog. Returns null when cancelled. */
-export async function pickSaveHandle(suggestedName: string, types: FileType[] = DC_TYPES): Promise<FileHandleLike | null> {
+export async function pickSaveHandle(suggestedName: string, types: FileType[] = DC_TYPES, current?: FileHandleLike): Promise<FileHandleLike | null> {
+  if (desktop) {
+    const dir = current?.path ? current.path.slice(0, current.path.length - current.name.length) : desktop.homeDir;
+    const p = await desktop.showSaveDialog({ defaultPath: desktop.resolve(`${dir}/${suggestedName}`), filters: dialogFilters(types) });
+    return p ? pathHandle(p) : null;
+  }
   const w = window as unknown as PickerWindow;
   try {
     return await w.showSaveFilePicker!({ suggestedName, types });
@@ -63,7 +118,15 @@ export async function pickSaveHandle(suggestedName: string, types: FileType[] = 
   }
 }
 
+/** Read a file by its path (Windows version). Throws if it does not exist. */
+export function openPath(path: string): OpenedFile {
+  const bytes = desktop!.readFile(path);
+  if (!bytes) throw new Error(`${path} was not found.`);
+  return { name: baseName(path), bytes, handle: pathHandle(path) };
+}
+
 export async function writeToHandle(handle: FileHandleLike, bytes: Uint8Array): Promise<void> {
+  if (handle.path && desktop) return desktop.writeFile(handle.path, bytes);
   const s = await handle.createWritable();
   await s.write(bytes as unknown as BufferSource);
   await s.close();

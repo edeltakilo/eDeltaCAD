@@ -13,6 +13,7 @@ export const Cmd = {
   FileImportDxf: 8010,
   FileImportDxb: 8011,
   FileExportDwg: 8013,
+  FileExportImage: 8012,
   FileExportDxf: 8014,
   FileExportDxb: 8015,
   FilePrint: 8017,

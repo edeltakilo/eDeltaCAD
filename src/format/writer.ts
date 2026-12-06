@@ -143,7 +143,7 @@ function nearestIndex(bgr: number): number {
   return best;
 }
 
-function writeHeader(w: PayloadWriter, h: DcHeader): void {
+export function writeHeader(w: PayloadWriter, h: DcHeader): void {
   const v = w.version;
   const t = h.thumbnail;
   w.i32(t.total);

@@ -26,7 +26,7 @@ export class DcFormatError extends Error {
 }
 
 /** XOR `data` in place with the key stream, starting at stream position `counter`. */
-function applyKey(data: Uint8Array, key: Uint8Array, counter: number): void {
+export function applyKey(data: Uint8Array, key: Uint8Array, counter: number): void {
   for (let i = 0; i < data.length; i++) {
     let b = data[i];
     const n = counter + i;

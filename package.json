@@ -14,16 +14,72 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@mlightcad/libredwg-web": "^0.9.10",
-    "fflate": "^0.8.3"
+    "typecheck": "tsc --noEmit",
+    "desktop": "vite build && electron .",
+    "dist:win": "vite build && electron-builder --win --publish never"
   },
   "devDependencies": {
+    "@mlightcad/libredwg-web": "^0.9.10",
     "@types/node": "^26.6.11",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "fflate": "^0.8.3",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "main": "electron/main.cjs",
+  "author": "eDeltaCAD contributors",
+  "homepage": "https://github.com/edeltakilo/eDeltaCAD",
+  "build": {
+    "appId": "io.github.edeltakilo.edeltacad",
+    "productName": "eDeltaCAD",
+    "copyright": "GPL-3.0-or-later",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "dc",
+        "name": "DeltaCad.Drawing",
+        "description": "DeltaCad Drawing",
+        "icon": "build/dc-file.ico",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "license": "LICENSE",
+      "artifactName": "eDeltaCAD-Setup-${version}.${ext}",
+      "shortcutName": "eDeltaCAD"
+    },
+    "portable": {
+      "artifactName": "eDeltaCAD-Portable-${version}.${ext}"
+    }
   }
 }
