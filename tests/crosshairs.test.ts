@@ -11,7 +11,7 @@ function recorder() {
     stroke() {},
     fillRect() {},
     strokeRect() {},
-    ellipse(x: number, y: number, rx: number, ry: number) {
+    ellipse(_x: number, _y: number, rx: number, ry: number) {
       lines.push(['ellipse' as unknown as number, rx, ry]);
     },
     moveTo(x: number, y: number) {
